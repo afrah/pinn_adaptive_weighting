@@ -5,20 +5,12 @@ import torch.nn as nn
 import torch.optim as optim
 import sys
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.getcwd(), "../.."))
-
-
-## Start: Importing local packages. As I don't know how to run it as module
-## with torchrun  (e.g., python -m trainer.Coronary_ddp_trainer)
-
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from src.nn.pde import navier_stokes_2D_IBM
 from src.trainer_M1.base_trainer import BaseTrainer
 from src.nn.nn_functions import MSE
 from src.utils.max_eigenvlaue_of_hessian import power_iteration
-
+from src.utils.adaptive_weighting import adapt_weight_RBA
 ## End: Importing local packages
 
 
@@ -67,16 +59,10 @@ class Trainer(BaseTrainer):
 
         bclosses = self._compute_losses()
         if self.config.get("weighting") == "RBA":
-            for key in self.epoch_loss.keys():
-                if self.weights.get(key) is not None:
-                    r_norm = (
-                        self.ETA
-                        * torch.abs(torch.sqrt(bclosses[key]))
-                        / torch.max(torch.abs(torch.sqrt(bclosses[key])))
-                    )
-                    self.weights[key] = (
-                        self.weights[key] * self.GAMMA + r_norm * (1.0 - self.GAMMA)
-                    ).detach()
+            self.weights = adapt_weight_RBA(
+                bclosses, self.weights, self.ETA, self.GAMMA
+            )
+
             if epoch % 1000 == 0:
                 for key in self.epoch_loss.keys():
                     print(
@@ -99,25 +85,24 @@ class Trainer(BaseTrainer):
         #### update schedular and optimizer
 
         ### printing
-        bclosses["left"] = torch.mean(((bclosses["left"])))
-        bclosses["right"] = torch.mean(((bclosses["right"])))
-        bclosses["bottom"] = torch.mean(((bclosses["bottom"])))
-        bclosses["up"] = torch.mean(((bclosses["up"])))
-        bclosses["fluid_points"] = torch.mean(((bclosses["fluid_points"])))
-        bclosses["initial"] = torch.mean(((bclosses["initial"])))
-        bclosses["fluid"] = torch.mean(((bclosses["fluid"])))
+        bclosses["left"] = torch.mean((bclosses["left"]))
+        bclosses["right"] = torch.mean((bclosses["right"]))
+        bclosses["bottom"] = torch.mean((bclosses["bottom"]))
+        bclosses["up"] = torch.mean((bclosses["up"]))
+        bclosses["fluid_points"] = torch.mean((bclosses["fluid_points"]))
+        bclosses["initial"] = torch.mean((bclosses["initial"]))
+        bclosses["fluid"] = torch.mean((bclosses["fluid"]))
 
         self.update_epoch_loss(bclosses)
 
         if self.rank == 0 and epoch % self.config.get("print_every") == 0:
-
             loss_bc = sum(
                 [
-                    ((bclosses["left"])),
-                    ((bclosses["right"])),
-                    ((bclosses["bottom"])),
-                    ((bclosses["up"])),
-                    ((bclosses["fluid_points"])),
+                    (bclosses["left"]),
+                    (bclosses["right"]),
+                    (bclosses["bottom"]),
+                    (bclosses["up"]),
+                    (bclosses["fluid_points"]),
                 ]
             )
             loss_initial = bclosses["initial"]
@@ -141,7 +126,6 @@ class Trainer(BaseTrainer):
         self.fluid_scheduler.step()
 
     def _compute_losses(self):
-
         data_mean = self.train_dataloader.fluid_data.mean_x[:3]
         data_std = self.train_dataloader.fluid_data.std_x[:3]
 
@@ -210,12 +194,12 @@ class Trainer(BaseTrainer):
         lbottom = torch.square(
             (pred_bottom[:, 0] - uvp_bottom[:, 0])
         ) + torch.square(  ## zero
-            ((pred_bottom[:, 1] - uvp_bottom[:, 1]))
+            (pred_bottom[:, 1] - uvp_bottom[:, 1])
         )  ## zero
 
         pred_up = self.fluid_model(txy_up, data_mean, data_std)
-        lup = torch.square(((pred_up[:, 0] - uvp_up[:, 0]))) + torch.square(  ## one
-            ((pred_up[:, 1] - uvp_up[:, 1]))
+        lup = torch.square((pred_up[:, 0] - uvp_up[:, 0])) + torch.square(  ## one
+            (pred_up[:, 1] - uvp_up[:, 1])
         )  ## zero
 
         pred_initial = self.fluid_model(txy_initial, data_mean, data_std)
