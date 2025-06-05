@@ -11,7 +11,9 @@ from src.trainer_M1.base_trainer import BaseTrainer
 from src.nn.nn_functions import MSE
 from src.utils.max_eigenvlaue_of_hessian import power_iteration
 from src.utils.adaptive_weighting import adapt_weight_RBA
+
 ## End: Importing local packages
+m
 
 
 class Trainer(BaseTrainer):
