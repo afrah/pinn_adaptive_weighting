@@ -6,40 +6,38 @@ from src.utils.logger import Logging
 
 
 class ClassicalSolver(nn.Module):
-    def __init__(self, args, logger: Logging, data=None, device=None):
+    def __init__(self, logger: Logging, args=None, data=None, device=None):
         super().__init__()
         self.logger = logger
-        self.device = device
-        self.args = args
+        self.device = (
+            device
+            if device is not None
+            else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        )
+        self.running_time = 0.0
+        self.config = args
         self.data = data
-        self.batch_size = self.args["batch_size"]
-        self.num_qubits = self.args["num_qubits"]
-        self.epochs = self.args["epochs"]
-        self.optimizer = None
-        self.scheduler = None
-        self.loss_history = []
-        self.classic_network = self.args["classic_network"]  # [3, 50, 50, 50 , 4] #
-
-        self.preprocessor = nn.Sequential(
-            nn.Linear(self.classic_network[0], self.classic_network[-2]).to(
-                self.device
-            ),
-        ).to(self.device)
-
-        self.postprocessor = nn.Sequential(
-            nn.Linear(self.classic_network[-2], self.classic_network[-2]).to(
-                self.device
-            ),  # 2* for X and P quadratures
-            nn.Tanh(),
-            nn.Linear(self.classic_network[-2], self.classic_network[-1]).to(
-                self.device
-            ),
-        ).to(self.device)
+        self.max_eig_hessian_bc_log = []
+        self.max_eig_hessian_ic_log = []
+        self.max_eig_hessian_res_log = []
 
         self.activation = nn.Tanh()
 
+        self.batch_size = self.config["batch_size"]
+        self.epochs = self.config["epochs"]
+        self.optimizer = None
+        self.scheduler = None
+        self.network = self.config["network"]
+        self.layers = nn.ModuleList().to(self.device)
+
+        for index in range(len(self.network) - 1):
+            self.layers.append(
+                nn.Linear(self.network[index], self.network[index + 1]).to(self.device)
+            )
+
         self.optimizer = torch.optim.Adam(
-            filter(lambda p: p.requires_grad, self.parameters()), lr=0.005
+            filter(lambda p: p.requires_grad, self.parameters()),
+            lr=self.config["lr"],
         )
 
         self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -47,13 +45,14 @@ class ClassicalSolver(nn.Module):
         )
 
         self.loss_fn = torch.nn.MSELoss()
+        self.epoch_loss = {loss: 0.0 for loss in self.config["loss_list"]}
 
         self._initialize_logging()
         self._initialize_weights()
 
     def _initialize_weights(self):
         """Apply Xavier initialization to all layers."""
-        for layer in self.preprocessor:
+        for layer in self.layers:
             if isinstance(layer, nn.Linear):
                 nn.init.xavier_normal_(layer.weight)
                 if layer.bias is not None:
@@ -62,38 +61,41 @@ class ClassicalSolver(nn.Module):
     def _initialize_logging(self):
         self.log_path = self.logger.get_output_dir()
         self.logger.print(f"checkpoint path: {self.log_path=}")
+        self.loss_history = {loss: [] for loss in self.config["loss_list"]}
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        try:
-            if x.dim() != 2:
-                raise ValueError(f"Expected 2D input tensor, got shape {x.shape}")
-            # Combine inputs
-            # Classical preprocessing
-            preprocessed = self.preprocessor(x)
-            classical_out = self.postprocessor(self.activation(preprocessed))
-            # print(f"classical_out: {classical_out.shape}")
-            return classical_out
+    def update_epoch_loss(self, losses):
+        with torch.no_grad():
+            for loss_type in self.config["loss_list"]:
+                self.epoch_loss[loss_type] = losses.get(loss_type)
+            self.update_loss_history()
 
-        except Exception as e:
-            self.logger.print(f"Forward pass failed: {str(e)}")
-            raise
+    def update_loss_history(self):
+        for key in self.config["loss_list"]:
+            self.loss_history[key].append(self.epoch_loss[key].item())
 
-    # Save model state to a file
-    def save_state(self):
+    def forward(self, x, min_x=0.0, max_x=1.0) -> torch.Tensor:
+        x = 2.0 * (x - min_x) / (max_x - min_x) - 1.0
+
+        for index in range(len(self.layers[:-1])):
+            x = self.layers[index](x)
+            x = self.activation(x)
+
+        x = self.layers[-1](x)
+        return x
+
+    def save_state(self, epoch):
         state = {
-            "args": self.args,
-            "classic_network": self.classic_network,
-            "preprocessor": self.preprocessor.state_dict(),
-            # "middle_network": self.middle_network.state_dict(),
-            "postprocessor": self.postprocessor.state_dict(),
-            "optimizer": (
-                self.optimizer.state_dict() if self.optimizer is not None else None
-            ),
-            "scheduler": (
-                self.scheduler.state_dict() if self.scheduler is not None else None
-            ),
+            "args": self.config,
+            "network": self.network,
+            "model_state_dict": self.state_dict(),
+            "optimizer_state_dict": self.optimizer.state_dict(),
+            "scheduler_state_dict": self.scheduler.state_dict(),
             "loss_history": self.loss_history,
             "log_path": self.log_path,
+            "max_eig_hessian_bc_log": self.max_eig_hessian_bc_log,
+            "max_eig_hessian_res_log": self.max_eig_hessian_res_log,
+            "max_eig_hessian_ic_log": self.max_eig_hessian_ic_log,
+            "epoch": epoch,
         }
 
         model_path = os.path.join(self.log_path, "model.pth")

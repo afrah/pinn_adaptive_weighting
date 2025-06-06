@@ -112,7 +112,7 @@ class CavityDatasetFromFile(object):
 
 
 def process_file(
-    data_file="./datasets/cavity30052023.mat",
+    data_file="./datasets/cavity.mat",
     domainP=0.01,
     sensorP=0.005,
     leftP=0.15,

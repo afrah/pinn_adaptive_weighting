@@ -4,6 +4,8 @@ import time
 import torch
 
 from src.nn.pde import navier_stokes_2D_operator
+from src.utils.printing import print_losses
+from src.utils.max_eigenvlaue_of_hessian import power_iteration
 
 
 def get_random_minibatch(dataset_length, batch_size):
@@ -121,60 +123,53 @@ def compute_losses(model):
         )  # adding presssure is essential
     )
     return {
-        "lleft": lleft,
-        "lright": lright,
-        "lbottom": lbottom,
-        "lup": lup,
-        "linitial": linitial + lsensors,
-        "lphy": lphy,
+        "left": lleft,
+        "right": lright,
+        "bottom": lbottom,
+        "up": lup,
+        "initial": linitial + lsensors,
+        "phy": lphy,
     }
 
 
 def train(model):
-    for it in range(model.epochs + 1):
+    for epoch in range(model.epochs + 1):
         time_start = time.time()
-        if model.optimizer is not None:
-            model.optimizer.zero_grad()
+        model.optimizer.zero_grad()
         bclosses = compute_losses(model)
+        model.update_epoch_loss(bclosses)
 
         loss_bc = (
-            bclosses["lleft"]
-            + bclosses["lright"]
-            + bclosses["lbottom"]
-            + bclosses["lup"]
+            bclosses["left"] + bclosses["right"] + bclosses["bottom"] + bclosses["up"]
         )
-        loss_res = bclosses["lphy"]
+        loss_res = bclosses["phy"]
+        loss_ic = bclosses["initial"]
 
         loss_factors = {
-            "lleft": 2.0,
-            "lright": 2.0,
-            "lbottom": 2.0,
-            "lup": 2.0,
-            "linitial": 2.0,
-            "lphy": 0.1,
+            "left": 2.0,
+            "right": 2.0,
+            "bottom": 2.0,
+            "up": 2.0,
+            "initial": 2.0,
+            "phy": 0.1,
         }
+
         loss = sum(factor * bclosses[key] for key, factor in loss_factors.items())
         time_end = time.time()
         time_taken = time_end - time_start
-        if it % model.args["print_every"] == 0:
-            model.logger.print(
-                "Iteration: %d, loss_r = %.1e ,  loss_bc = %.1e,  lr = %0.1e, time_taken = %.1e"
-                % (
-                    it,
-                    loss_res.item(),
-                    loss_bc.item(),
-                    model.optimizer.param_groups[0]["lr"],
-                    time_taken,
-                )
-            )
-            # print(f"quantum parameters: {model.params.shape}")
-            # print(f"quantum parameters: {model.params.shape}")
-            # print(f"quantum parameters: {model.params}")
 
-            model.save_state()
-        loss.backward(retain_graph=True)
-        if model.optimizer is not None:
-            model.optimizer.step()
-        if model.scheduler is not None:
-            model.scheduler.step(loss)  # Step the learning rate scheduler
-        model.loss_history.append(loss.item())
+        if epoch % model.config.get("print_every") == 0:
+            model.max_eig_hessian_bc_log.append(power_iteration(model, loss_bc))
+            model.max_eig_hessian_res_log.append(power_iteration(model, loss_res))
+            model.max_eig_hessian_ic_log.append(power_iteration(model, loss_ic))
+
+            model.track_training(
+                int(epoch / model.config.get("print_every")),
+                time_taken,
+            )
+            print_losses(model, epoch, time_taken)
+            model.save_state(epoch)
+
+        loss.backward()
+        model.optimizer.step()
+        model.scheduler.step(loss)  # Step the learning rate scheduler

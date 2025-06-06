@@ -7,7 +7,7 @@ import pandas as pd
 import torch
 
 from src.data.cavity_dataset import CavityDatasetFromFile
-from src.nn.tanh import PINNKAN
+from src.trainer.base_trainer import ClassicalSolver
 from src.trainer import cavity_train
 from src.utils.contour_plot import ContourPlotter
 from src.utils.error_metrics import lp_error
@@ -17,32 +17,33 @@ mode = "hybrid"
 num_qubits = 2
 output_dim = 3
 input_dim = 3
-hidden_dim = 50
+hidden_dim = 300
 num_quantum_layers = 1
 cutoff_dim = 20
-classic_network = [input_dim, hidden_dim, output_dim]
+network = [input_dim, hidden_dim, hidden_dim, hidden_dim, output_dim]
 
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-args = {
-    "batch_size": 64,
-    "epochs": 20000,
+config = {
+    "batch_size": 128,
+    "epochs": 40000,
     "lr": 0.0001,
     "seed": 1,
-    "print_every": 100,
+    "print_every": 1000,
     "log_path": "./checkpoints/cavity",
-    "network": classic_network,
+    "network": network,
     "activation": "tanh",
     "device": DEVICE,
+    "loss_list": ["phy", "left", "right", "bottom", "up", "initial"],
 }
 
 
-log_path = args["log_path"]
+log_path = config["log_path"]
 logger = Logging(log_path)
 
 
-data_file = "./datasets/cavity30052023.mat"
+data_file = "./datasets/cavity.mat"
 
 obj = CavityDatasetFromFile(data_file, DEVICE)
 train_dataloader = obj.__getitem__()
@@ -51,10 +52,10 @@ train_dataloader = obj.__getitem__()
 # model = CavityHybridPINN(args , logger ,
 #                      data=train_dataloader )
 
-model = PINNKAN(args["network"])
+model = ClassicalSolver(logger, config, data=train_dataloader).to(DEVICE)
 # Training loop
-logger.print(f"The settings used: {args}")
-for key, value in args.items():
+logger.print(f"The settings used: {config}")
+for key, value in config.items():
     logger.print(f"{key} : {value}")
 
 model.logger.print(f"device: {model.device}")
@@ -64,7 +65,7 @@ model.logger.print(f"Total number of parameters: {total_params}")
 
 cavity_train.train(model)
 
-model.save_state()
+model.save_state(config["epochs"])
 
 
 model.logger.print("Training completed successfuly!")
@@ -72,7 +73,7 @@ model.logger.print("Training completed successfuly!")
 
 ### Prediction
 
-skip = 10
+skip = 1
 tstep = 101
 xstep = 100
 ystep = 100
@@ -113,7 +114,8 @@ u_error2 = lp_error(u_pred, ufa, (text + "U%"), logger, 2)
 v_error2 = lp_error(v_pred, vfa, (text + "V%"), logger, 2)
 p_error2 = lp_error(p_pred, pfa, (text + "P%"), logger, 2)
 
-logger.print("Final loss %e" % (model.loss_history[-1]))
+for keys in model.loss_history.keys():
+    logger.print(f"key: {keys}, Final loss {model.loss_history[keys][-1]:.2e}")
 
 logger.print("******************************\n")
 
@@ -145,35 +147,6 @@ tanh_error_u = np.abs(u_pred_tanh - exact_u)
 tanh_error_v = np.abs(v_pred_tanh - exact_v)
 tanh_error_p = np.abs(p_pred_tanh - exact_p)
 
-data = [
-    u_pred_tanh,
-    v_pred_tanh,
-    p_pred_tanh,
-    exact_u,
-    exact_v,
-    exact_p,
-    tanh_error_u,
-    tanh_error_v,
-    tanh_error_p,
-]
-titles = [
-    f"Exact\n{'$u(x)$'}",
-    f"Classical PINN Prediction\n{'$u(x)$'}",
-    "Absolute Error\nCLassic PINN",
-    f"QCPINN Prediction\n(angle_cascade)\n{'$u(x)$'}",
-    "Absolute Error\nQCPINN(angle_cascade)",
-    f"Exact\n{'$v(x)$'}",
-    f"Classical PINN Prediction\n{'$v(x)$'}",
-    "Absolute Error\nCLassic PINN",
-    f"QCPINN Prediction\n(angle_cascade)\n{'$v(x)$'}",
-    "Absolute Error\nQCPINN(angle_cascade)",
-    f"Exact\n{'$p(x)$'}",
-    f"Classical PINN Prediction\n{'$p(x)$'}",
-    "Absolute Error\nCLassic PINN",
-    f"QCPINN Prediction\n(angle_cascade)\n{'$p(x)$'}",
-    "Absolute Error\nQCPINN(angle_cascade)",
-]
-
 
 plot_xy = False
 
@@ -191,24 +164,39 @@ img_width = 20
 img_height = 4
 ticks = 3
 X = np.concatenate([x, y], axis=-1)
+
+
 plotter = ContourPlotter(fontsize=8, labelsize=7, axes_pad=0.65)
 
 
 visualization_data = [
-    exact_u["exact_u"],  # exact_u
-    exact_v["exact_v"],  # exact_v
-    exact_p["exact_p"],  # v_pred_classic
-    u_pred_tanh["u_pred_tanh"],  # error_v_classic
-    v_pred_tanh["v_pred_tanh"],  # v_pred_angle_cascade
-    p_pred_tanh["p_pred_tanh"],  # error_v_angle_cascade
-    tanh_error_u["tanh_error_u"],  # exact_p
-    tanh_error_v["tanh_error_v"],  # p_pred_classic
-    tanh_error_p["tanh_error_p"],  # error_p_classic
+    exact_u,  # exact_u
+    u_pred_tanh,  # error_v_classic
+    tanh_error_u,  # exact_p
+    exact_v,  # exact_v
+    v_pred_tanh,  # v_pred_angle_cascade
+    tanh_error_v,  # p_pred_classic
+    exact_p,  # v_pred_classic
+    p_pred_tanh,  # error_v_angle_cascade
+    tanh_error_p,  # error_p_classic
 ]
+titles = [
+    f"Exact\n{'$u(x)$'}",
+    f"Classical PINN Prediction\n{'$u(x)$'}",
+    "Absolute Error\nCLassic PINN",
+    f"Exact\n{'$v(x)$'}",
+    f"Classical PINN Prediction\n{'$v(x)$'}",
+    "Absolute Error\nCLassic PINN",
+    f"Exact\n{'$p(x)$'}",
+    f"Classical PINN Prediction\n{'$p(x)$'}",
+    "Absolute Error\nCLassic PINN",
+]
+
+
 plotter.draw_contourf_regular_2D(
-    tf["tf"][:, 0, 0],
-    xf["xf"][0, 0, :],
-    yf["yf"][0, :, 0],
+    tf[:, 0, 0],
+    xf[0, 0, :],
+    yf[0, :, 0],
     visualization_data,
     titles=titles,
     nrows_ncols=nrows_ncols,
@@ -221,7 +209,7 @@ plotter.draw_contourf_regular_2D(
     ticks=ticks,
 )
 
-plt.plot(range(len(model.loss_history)), model.loss_history)
+plt.plot(range(len(model.loss_history["lphy"])), model.loss_history["lphy"])
 plt.xlabel("Epochs")
 plt.ylabel("Loss")
 plt.title("Training Loss Over Epochs")
@@ -229,7 +217,7 @@ plt.grid()
 
 file_path = os.path.join(model.log_path, "loss_history.pdf")
 plt.savefig(file_path, bbox_inches="tight")
-
+plt.show()
 plt.close(
     "all",
 )
