@@ -21,6 +21,10 @@ class ClassicalSolver(nn.Module):
         self.max_eig_hessian_ic_log = []
         self.max_eig_hessian_res_log = []
 
+        self.trace_jacobian_bc_log = []
+        self.trace_jacobian_ic_log = []
+        self.trace_jacobian_res_log = []
+
         self.activation = nn.Tanh()
 
         self.batch_size = self.config["batch_size"]
@@ -29,6 +33,19 @@ class ClassicalSolver(nn.Module):
         self.scheduler = None
         self.network = self.config["network"]
         self.layers = nn.ModuleList().to(self.device)
+
+        if self.config.get("weighting") == "RBA":
+            self.weights = {
+                key: torch.zeros(
+                    self.batch_size, 1, dtype=torch.float32, device=self.device
+                )
+                for key in self.config["loss_list"]
+            }
+            self.ETA = self.config.get("rba_eta", 0.5)  # η* (learning rate)
+            self.GAMMA = self.config.get("rba_gamma", 0.5)  # γ (decay parameter)
+
+        else:
+            self.weights = {key: torch.tensor(1.0) for key in self.config["loss_list"]}
 
         for index in range(len(self.network) - 1):
             self.layers.append(
@@ -41,7 +58,7 @@ class ClassicalSolver(nn.Module):
         )
 
         self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            self.optimizer, mode="min", factor=0.9, patience=1000
+            self.optimizer, mode="min", factor=0.95, patience=3000
         )
 
         self.loss_fn = torch.nn.MSELoss()

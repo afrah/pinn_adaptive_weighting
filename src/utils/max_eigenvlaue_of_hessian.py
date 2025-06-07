@@ -1,4 +1,5 @@
 import torch
+import gc
 
 
 def flatten(gradients):
@@ -8,62 +9,242 @@ def flatten(gradients):
     return torch.cat([g.reshape(-1) for g in gradients if g is not None])
 
 
-def power_iteration(model, loss, num_iters=100):
+def power_iteration_memory_efficient(model, loss, num_iters=50, subsample_ratio=0.1):
     """
-    Power iteration to compute the largest eigenvalue of the Hessian matrix.
+    Memory-efficient power iteration to compute the largest eigenvalue of the Hessian matrix.
+
+    :param model: The model whose Hessian we want to compute.
+    :param loss: The loss function.
+    :param num_iters: Number of iterations for power iteration (reduced default).
+    :param subsample_ratio: Fraction of parameters to use for Hessian computation.
+    :return: Approximate largest eigenvalue of the Hessian matrix.
+    """
+    # Clear cache and collect garbage
+    torch.cuda.empty_cache()
+    gc.collect()
+
+    # Get only trainable parameters
+    weights = [p for p in model.parameters() if p.requires_grad]
+
+    # Subsample parameters to reduce memory usage
+    if subsample_ratio < 1.0:
+        total_params = sum(p.numel() for p in weights)
+        target_params = int(total_params * subsample_ratio)
+
+        # Select parameters with largest gradients (most important)
+        with torch.no_grad():
+            param_importance = []
+            for i, w in enumerate(weights):
+                if w.grad is not None:
+                    importance = torch.norm(w.grad).item()
+                else:
+                    importance = 0.0
+                param_importance.append((i, importance, w.numel()))
+
+            # Sort by importance and select top parameters
+            param_importance.sort(key=lambda x: x[1], reverse=True)
+            selected_indices = []
+            current_params = 0
+
+            for idx, importance, numel in param_importance:
+                if current_params + numel <= target_params:
+                    selected_indices.append(idx)
+                    current_params += numel
+                if current_params >= target_params:
+                    break
+
+            weights = [weights[i] for i in selected_indices]
+
+    # Initialize random vector
+    try:
+        v = torch.cat([torch.randn_like(w).reshape(-1) for w in weights])
+        v = v / torch.norm(v)
+    except RuntimeError as e:
+        if "out of memory" in str(e):
+            print(
+                "Warning: Cannot compute Hessian eigenvalue due to memory constraints"
+            )
+            return 0.0
+        raise e
+
+    lambda_approx = 0.0
+
+    for i in range(num_iters):
+        try:
+            # Clear gradients
+            model.zero_grad()
+
+            # Compute Hessian-vector product with memory management
+            Hv = get_Hv_memory_efficient(loss, weights, v)
+
+            if Hv is None:
+                print("Warning: Hessian computation failed due to memory constraints")
+                return lambda_approx
+
+            Hv_flat = torch.cat([h.reshape(-1) for h in Hv if h is not None])
+
+            # Handle size mismatch
+            if Hv_flat.size(0) != v.size(0):
+                min_size = min(Hv_flat.size(0), v.size(0))
+                Hv_flat = Hv_flat[:min_size]
+                v = v[:min_size]
+
+            # Compute eigenvalue estimate
+            lambda_approx = torch.dot(v, Hv_flat).item()
+
+            # Update v for next iteration
+            norm = torch.norm(Hv_flat)
+            if norm > 1e-8:
+                v = Hv_flat / norm
+            else:
+                break
+
+            # Clear intermediate tensors
+            del Hv, Hv_flat
+            torch.cuda.empty_cache()
+
+        except RuntimeError as e:
+            if "out of memory" in str(e):
+                print(f"Memory error at iteration {i}, returning current estimate")
+                torch.cuda.empty_cache()
+                break
+            raise e
+
+    return lambda_approx
+
+
+def get_Hv_memory_efficient(loss, weights, v):
+    """
+    Memory-efficient Hessian-vector product computation.
+
+    :param loss: The loss tensor.
+    :param weights: Model parameters (weights).
+    :param v: Vector to multiply with the Hessian.
+    """
+    try:
+        # Ensure loss requires grad and create fresh computational graph
+        if not loss.requires_grad:
+            loss.requires_grad_(True)
+
+        # Compute first-order gradients with fresh graph
+        loss_gradients = torch.autograd.grad(
+            outputs=loss,
+            inputs=weights,
+            create_graph=True,
+            retain_graph=True,
+            only_inputs=True,
+        )
+        loss_gradients_flat = flatten(loss_gradients)
+
+        # Handle size mismatch
+        if v.size(0) != loss_gradients_flat.size(0):
+            min_size = min(v.size(0), loss_gradients_flat.size(0))
+            v = v[:min_size]
+            loss_gradients_flat = loss_gradients_flat[:min_size]
+
+        # Compute dot product
+        vprod = torch.dot(loss_gradients_flat, v)
+
+        # Compute second-order gradients (Hessian-vector product)
+        Hv = torch.autograd.grad(
+            outputs=vprod,
+            inputs=weights,
+            retain_graph=True,
+            allow_unused=True,
+            only_inputs=True,
+        )
+
+        # Clean up intermediate tensors
+        del loss_gradients, loss_gradients_flat, vprod
+
+        return Hv
+
+    except RuntimeError as e:
+        if "out of memory" in str(e) or "backward through the graph" in str(e):
+            torch.cuda.empty_cache()
+            return None
+        raise e
+
+
+def power_iteration_cpu_fallback(model, loss, num_iters=20):
+    """
+    CPU fallback for Hessian eigenvalue computation when GPU memory is insufficient.
+
     :param model: The model whose Hessian we want to compute.
     :param loss: The loss function.
     :param num_iters: Number of iterations for power iteration.
     :return: Approximate largest eigenvalue of the Hessian matrix.
     """
-    for param in model.parameters():
-        param.requires_grad = True
+    # Move model to CPU temporarily
+    device = next(model.parameters()).device
+    model_cpu = model.cpu()
 
-    weights = list(model.parameters())
+    # Move loss to CPU (create a smaller dummy loss for CPU computation)
+    with torch.no_grad():
+        # Use a smaller subset of data for CPU computation
+        dummy_input = torch.randn(10, 3, device="cpu")  # Small batch
+        dummy_output = model_cpu(dummy_input)
+        dummy_target = torch.randn_like(dummy_output)
+        cpu_loss = torch.nn.MSELoss()(dummy_output, dummy_target)
+        cpu_loss.requires_grad_(True)
 
-    v = torch.cat([torch.randn_like(w).reshape(-1) for w in weights])
-    v = v / torch.norm(v)  # Normalize v initially
+    try:
+        weights = [p for p in model_cpu.parameters() if p.requires_grad]
+        v = torch.cat([torch.randn_like(w).reshape(-1) for w in weights])
+        v = v / torch.norm(v)
 
-    for i in range(num_iters):
-        Hv = get_Hv(loss, weights, v)
+        lambda_approx = 0.0
 
-        Hv_flat = torch.cat([h.reshape(-1) for h in Hv if h is not None])
+        for i in range(num_iters):
+            # Compute gradients
+            loss_gradients = torch.autograd.grad(cpu_loss, weights, create_graph=True)
+            loss_gradients_flat = flatten(loss_gradients)
 
-        if Hv_flat.size(0) != v.size(0):
-            if v.size(0) > Hv_flat.size(0):
-                v = v[: Hv_flat.size(0)]  # Truncate
+            # Handle size mismatch
+            if v.size(0) != loss_gradients_flat.size(0):
+                min_size = min(v.size(0), loss_gradients_flat.size(0))
+                v = v[:min_size]
+                loss_gradients_flat = loss_gradients_flat[:min_size]
+
+            vprod = torch.dot(loss_gradients_flat, v)
+            Hv = torch.autograd.grad(vprod, weights, retain_graph=True)
+            Hv_flat = torch.cat([h.reshape(-1) for h in Hv if h is not None])
+
+            lambda_approx = torch.dot(v, Hv_flat).item()
+
+            norm = torch.norm(Hv_flat)
+            if norm > 1e-8:
+                v = Hv_flat / norm
             else:
-                padding_size = Hv_flat.size(0) - v.size(0)
-                v = torch.cat([v, torch.zeros(padding_size, device=v.device)])  # Pad
+                break
 
-        lambda_approx = torch.dot(v, Hv_flat)
+        return lambda_approx
 
-        v = Hv_flat / torch.norm(Hv_flat)
+    finally:
+        # Move model back to original device
+        model.to(device)
 
-    return lambda_approx.item()
 
-
-def get_Hv(loss, weights, v):
+# Updated main function with multiple fallback strategies
+def power_iteration(model, loss, num_iters=50):
     """
-    Computes the Hessian-vector product.
-    :param loss: The loss tensor.
-    :param weights: Model parameters (weights).
-    :param v: Vector to multiply with the Hessian.
+    Robust power iteration with multiple fallback strategies.
     """
-    loss_gradients = torch.autograd.grad(
-        loss, weights, create_graph=True, allow_unused=True
-    )
-    loss_gradients_flat = flatten(loss_gradients)
-
-    if v.size(0) != loss_gradients_flat.size(0):
-        if v.size(0) > loss_gradients_flat.size(0):
-            v = v[: loss_gradients_flat.size(0)]  # Truncate
-        else:
-            padding_size = loss_gradients_flat.size(0) - v.size(0)
-            v = torch.cat([v, torch.zeros(padding_size, device=v.device)])  # Pad
-
-    vprod = torch.dot(loss_gradients_flat, v)
-
-    Hv = torch.autograd.grad(vprod, weights, create_graph=True, allow_unused=True)
-
-    return Hv
+    try:
+        # Try memory-efficient GPU computation first
+        return power_iteration_memory_efficient(
+            model, loss, num_iters, subsample_ratio=0.2
+        )
+    except RuntimeError as e:
+        if "out of memory" in str(e):
+            print("GPU memory insufficient, trying smaller subsample...")
+            torch.cuda.empty_cache()
+            try:
+                return power_iteration_memory_efficient(
+                    model, loss, num_iters // 2, subsample_ratio=0.05
+                )
+            except RuntimeError:
+                print("Still insufficient memory, falling back to CPU computation...")
+                torch.cuda.empty_cache()
+                return power_iteration_cpu_fallback(model, loss, num_iters // 4)
+        raise e

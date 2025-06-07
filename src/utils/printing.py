@@ -2,12 +2,12 @@ import numpy as np
 
 
 def print_losses(model, epoch, elapsed):
-    tloss = sum(model.epoch_loss[loss] for loss in model.config["loss_list"])
+    tloss = sum(model.epoch_loss[loss].item() for loss in model.config["loss_list"])
 
     model.running_time += elapsed
     message = ""
     message += "".join(
-        f"{loss}: {model.epoch_loss.get(loss):.3e} | "
+        f"{loss}: {model.epoch_loss.get(loss).item():.3e} | "
         for loss in model.config["loss_list"]
     )
 
@@ -16,6 +16,14 @@ def print_losses(model, epoch, elapsed):
         f"LR: {model.optimizer.param_groups[0]['lr']:.3e} |loss: {tloss:.3e} | "
     )
 
+    if model.max_eig_hessian_bc_log:
+        additional_message += f"max_eigH_bc: {model.max_eig_hessian_bc_log[-1]:.3e} | "
+    if model.max_eig_hessian_ic_log:
+        additional_message += f"max_eigH_ic: {model.max_eig_hessian_ic_log[-1]:.3e} | "
+    if model.max_eig_hessian_res_log:
+        additional_message += (
+            f"max_eigH_res: {model.max_eig_hessian_res_log[-1]:.3e} | "
+        )
     if model.trace_jacobian_bc_log:
         cond_bc = np.max(model.trace_jacobian_bc_log[-1]) / np.min(
             model.trace_jacobian_bc_log[-1]

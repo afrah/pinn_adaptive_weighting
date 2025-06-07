@@ -12,14 +12,11 @@ from src.trainer import cavity_train
 from src.utils.contour_plot import ContourPlotter
 from src.utils.error_metrics import lp_error
 from src.utils.logger import Logging
+from src.utils.plot_loss import plot_loss_history
 
-mode = "hybrid"
-num_qubits = 2
 output_dim = 3
 input_dim = 3
 hidden_dim = 300
-num_quantum_layers = 1
-cutoff_dim = 20
 network = [input_dim, hidden_dim, hidden_dim, hidden_dim, output_dim]
 
 
@@ -30,12 +27,13 @@ config = {
     "epochs": 40000,
     "lr": 0.0001,
     "seed": 1,
-    "print_every": 1000,
+    "print_every": 2000,
     "log_path": "./checkpoints/cavity",
     "network": network,
     "activation": "tanh",
     "device": DEVICE,
     "loss_list": ["phy", "left", "right", "bottom", "up", "initial"],
+    "weighting": "RBA",  # options: "RBA", "fixed", "SA", "grad_stat" , "grad_norm"
 }
 
 
@@ -209,15 +207,11 @@ plotter.draw_contourf_regular_2D(
     ticks=ticks,
 )
 
-plt.plot(range(len(model.loss_history["lphy"])), model.loss_history["lphy"])
-plt.xlabel("Epochs")
-plt.ylabel("Loss")
-plt.title("Training Loss Over Epochs")
-plt.grid()
+loss_history = model.loss_history
 
-file_path = os.path.join(model.log_path, "loss_history.pdf")
-plt.savefig(file_path, bbox_inches="tight")
-plt.show()
-plt.close(
-    "all",
+plot_loss_history(
+    loss_history,
+    os.path.join(logger.get_output_dir(), "loss_history_cavity.png"),
+    y_max=20,
+    legend=True,
 )
