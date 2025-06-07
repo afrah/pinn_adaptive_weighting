@@ -33,7 +33,7 @@ config = {
     "activation": "tanh",
     "device": DEVICE,
     "loss_list": ["phy", "left", "right", "bottom", "up", "initial"],
-    "weighting": "RBA",  # options: "RBA", "fixed", "SA", "grad_stat" , "grad_norm"
+    "weighting": "Grad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm"
 }
 
 

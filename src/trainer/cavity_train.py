@@ -6,6 +6,10 @@ from src.nn.pde import navier_stokes_2D_operator
 from src.utils.printing import print_losses
 from src.utils.max_eigenvlaue_of_hessian import power_iteration
 from src.utils.adaptive_weighting import adapt_weight_RBA
+from src.utils.adaptive_weighting import mask_function
+from src.utils.adaptive_weighting import update_sa_weights
+from src.utils.adaptive_weighting import update_weights_grad_stat
+from src.utils.adaptive_weighting import update_weights_grad_norm
 
 
 def get_random_minibatch(dataset_length, batch_size):
@@ -225,14 +229,18 @@ def train(model):
             )
 
             # Compute weighted loss using RBA weights
-            total_loss = torch.tensor(0.0, device=model.device)
+            total_loss = torch.tensor(
+                0.0, device=model.device, dtype=torch.float32, requires_grad=True
+            )
 
             for key, residuals in residuals_dict.items():
                 if residuals.shape[0] != model.weights[key].shape[0]:
                     model.weights[key] = model.weights[key].expand_as(residuals)
 
                 # Weighted mean squared error (as per paper)
-                weighted_loss = torch.mean((model.weights[key] * residuals) ** 2)
+                weighted_loss = torch.mean(
+                    (model.weights[key] * torch.sqrt(residuals)) ** 2
+                )
                 total_loss += weighted_loss
 
             loss = total_loss
@@ -242,8 +250,57 @@ def train(model):
                 key: torch.mean(residuals) for key, residuals in residuals_dict.items()
             }
 
+        elif model.config.get("weighting") == "SA":
+            residuals_dict = compute_losses_pointwise(model)
+            loss = torch.tensor(0.0, device=model.device, requires_grad=True)
+
+            for key, residuals in residuals_dict.items():
+                if key in model.weights:
+                    weights = model.weights[key]
+
+                    if weights.shape[0] != residuals.shape[0]:
+                        weights = weights[: residuals.shape[0]]
+
+                    mask_values = mask_function(
+                        weights, model.mask_type, model.mask_power
+                    )
+
+                    # Compute weighted loss: (1/2) * Σ m(λ_i) * |residual_i|²
+                    masked_residuals = mask_values * residuals
+                    component_loss = 0.5 * torch.mean(masked_residuals)
+
+                    loss = loss + component_loss
+
+            bclosses = {
+                key: torch.mean(residuals) for key, residuals in residuals_dict.items()
+            }
+
+        elif model.config.get("weighting") == "LRA":
+            bclosses = compute_losses(model)
+            if epoch % 1000 == 0:
+                model.weights = update_weights_grad_stat(
+                    model, bclosses, model.alpha, model.weights
+                )
+            loss = sum(
+                model.weights[key] * bclosses[key] for key in model.weights.keys()
+            )
+
+        elif model.config.get("weighting") == "Grad_norm":
+            bclosses = compute_losses(model)
+            if epoch == 0:
+                model.initial_losses = bclosses
+            model.weights = update_weights_grad_norm(
+                model,
+                bclosses,
+                alpha=model.config.get("gradnorm_alpha", 1.5),
+                weights=model.weights,
+                initial_losses=model.initial_losses,
+            )
+            loss = sum(
+                model.weights[key] * bclosses[key] for key in model.weights.keys()
+            )
         else:
-            # Standard training without RBA
+            # Standard training without Fixed weights
             bclosses = compute_losses(model)
 
             loss_factors = {
@@ -265,10 +322,18 @@ def train(model):
 
         if epoch % model.config.get("print_every") == 0:
             # Print RBA weights if using RBA
-            if model.config.get("weighting") == "RBA":
+            if model.config.get("weighting") in ["RBA", "SA"]:
                 for key in model.weights.keys():
                     avg_weight = torch.mean(model.weights[key]).item()
-                    model.logger.print(f"RBA weight {key}: {avg_weight:.2e}")
+                    model.logger.print(
+                        f"{model.config.get('weighting')} weight {key}: {avg_weight:.2e}"
+                    )
+
+            elif model.config.get("weighting") == "LRA":
+                for key, value in model.weights.items():
+                    model.logger.print(
+                        f"{model.config.get('weighting')} weight {key}: {value.item():.2e}"
+                    )
 
             # Compute losses for Hessian analysis
             loss_bc = (
@@ -291,3 +356,12 @@ def train(model):
         loss.backward()
         model.optimizer.step()
         model.scheduler.step(loss)
+
+        if model.config.get("weighting") == "SA":
+            update_sa_weights(
+                residuals_dict,
+                model.weights,
+                model.mask_type,
+                model.mask_power,
+                model.sa_lr,
+            )

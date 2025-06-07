@@ -24,17 +24,23 @@ def power_iteration_memory_efficient(model, loss, num_iters=50, subsample_ratio=
     gc.collect()
 
     # Get only trainable parameters
-    weights = [p for p in model.parameters() if p.requires_grad]
+    # weights = [p for p in model.parameters() if p.requires_grad]
+
+    # Get only the main network parameters (layers)
+    network_params = []
+    for name, param in model.named_parameters():
+        if param.requires_grad and "layers" in name:
+            network_params.append(param)
 
     # Subsample parameters to reduce memory usage
     if subsample_ratio < 1.0:
-        total_params = sum(p.numel() for p in weights)
+        total_params = sum(p.numel() for p in network_params)
         target_params = int(total_params * subsample_ratio)
 
         # Select parameters with largest gradients (most important)
         with torch.no_grad():
             param_importance = []
-            for i, w in enumerate(weights):
+            for i, w in enumerate(network_params):
                 if w.grad is not None:
                     importance = torch.norm(w.grad).item()
                 else:
@@ -53,11 +59,11 @@ def power_iteration_memory_efficient(model, loss, num_iters=50, subsample_ratio=
                 if current_params >= target_params:
                     break
 
-            weights = [weights[i] for i in selected_indices]
+            network_params = [network_params[i] for i in selected_indices]
 
     # Initialize random vector
     try:
-        v = torch.cat([torch.randn_like(w).reshape(-1) for w in weights])
+        v = torch.cat([torch.randn_like(w).reshape(-1) for w in network_params])
         v = v / torch.norm(v)
     except RuntimeError as e:
         if "out of memory" in str(e):
@@ -75,7 +81,7 @@ def power_iteration_memory_efficient(model, loss, num_iters=50, subsample_ratio=
             model.zero_grad()
 
             # Compute Hessian-vector product with memory management
-            Hv = get_Hv_memory_efficient(loss, weights, v)
+            Hv = get_Hv_memory_efficient(loss, network_params, v)
 
             if Hv is None:
                 print("Warning: Hessian computation failed due to memory constraints")
@@ -113,7 +119,7 @@ def power_iteration_memory_efficient(model, loss, num_iters=50, subsample_ratio=
     return lambda_approx
 
 
-def get_Hv_memory_efficient(loss, weights, v):
+def get_Hv_memory_efficient(loss, network_params, v):
     """
     Memory-efficient Hessian-vector product computation.
 
@@ -129,7 +135,7 @@ def get_Hv_memory_efficient(loss, weights, v):
         # Compute first-order gradients with fresh graph
         loss_gradients = torch.autograd.grad(
             outputs=loss,
-            inputs=weights,
+            inputs=network_params,
             create_graph=True,
             retain_graph=True,
             only_inputs=True,
@@ -148,7 +154,7 @@ def get_Hv_memory_efficient(loss, weights, v):
         # Compute second-order gradients (Hessian-vector product)
         Hv = torch.autograd.grad(
             outputs=vprod,
-            inputs=weights,
+            inputs=network_params,
             retain_graph=True,
             allow_unused=True,
             only_inputs=True,
@@ -189,15 +195,21 @@ def power_iteration_cpu_fallback(model, loss, num_iters=20):
         cpu_loss.requires_grad_(True)
 
     try:
-        weights = [p for p in model_cpu.parameters() if p.requires_grad]
-        v = torch.cat([torch.randn_like(w).reshape(-1) for w in weights])
+        network_params = []
+        for name, param in model_cpu.named_parameters():
+            if param.requires_grad and "layers" in name:
+                network_params.append(param)
+
+        v = torch.cat([torch.randn_like(w).reshape(-1) for w in network_params])
         v = v / torch.norm(v)
 
         lambda_approx = 0.0
 
         for i in range(num_iters):
             # Compute gradients
-            loss_gradients = torch.autograd.grad(cpu_loss, weights, create_graph=True)
+            loss_gradients = torch.autograd.grad(
+                cpu_loss, network_params, create_graph=True
+            )
             loss_gradients_flat = flatten(loss_gradients)
 
             # Handle size mismatch
@@ -207,7 +219,7 @@ def power_iteration_cpu_fallback(model, loss, num_iters=20):
                 loss_gradients_flat = loss_gradients_flat[:min_size]
 
             vprod = torch.dot(loss_gradients_flat, v)
-            Hv = torch.autograd.grad(vprod, weights, retain_graph=True)
+            Hv = torch.autograd.grad(vprod, network_params, retain_graph=True)
             Hv_flat = torch.cat([h.reshape(-1) for h in Hv if h is not None])
 
             lambda_approx = torch.dot(v, Hv_flat).item()

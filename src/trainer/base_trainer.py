@@ -44,6 +44,42 @@ class ClassicalSolver(nn.Module):
             self.ETA = self.config.get("rba_eta", 0.5)  # η* (learning rate)
             self.GAMMA = self.config.get("rba_gamma", 0.5)  # γ (decay parameter)
 
+        elif self.config.get("weighting") == "SA":
+            self.sa_lr = self.config.get("sa_learning_rate", 0.01)
+            self.mask_type = self.config.get(
+                "mask_type", "polynomial"
+            )  # polynomial, sigmoid
+            self.mask_power = self.config.get("mask_power", 2)
+
+            self.weights = nn.ParameterDict()
+            for key in self.config["loss_list"]:
+                self.weights[key] = nn.Parameter(
+                    torch.ones(self.batch_size, requires_grad=True, device=device)
+                )
+
+        elif self.config.get("weighting") == "LRA":
+            self.alpha = 0.5
+            self.weights = {
+                key: torch.tensor(
+                    1.0,
+                    requires_grad=False,
+                )
+                .float()
+                .to(self.device)
+                for key in self.config["loss_list"]
+            }
+
+        elif self.config.get("weighting") == "Grad_norm":
+            self.initial_losses = None
+            self.weights = nn.ParameterDict(
+                {
+                    key: nn.Parameter(
+                        torch.tensor(1.0, device=device, requires_grad=True)
+                    )
+                    for key in self.config["loss_list"]
+                }
+            )
+
         else:
             self.weights = {key: torch.tensor(1.0) for key in self.config["loss_list"]}
 

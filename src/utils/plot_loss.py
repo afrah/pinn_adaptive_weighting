@@ -3,7 +3,7 @@ from matplotlib import pyplot as plt
 import numpy as np
 from scipy.signal import savgol_filter
 from scipy.interpolate import UnivariateSpline
-from src.utils.color import model_color
+from src.utils.color import model_color_losses
 from typing import Dict, Tuple, List, Any
 
 PLOT_STYLES = {
@@ -55,7 +55,7 @@ def smoothed_min(data):
     return smoothed_min
 
 
-def plot_loss_history(all_loss_history, save_path=None, y_max=None, legend=False):
+def plot_loss_history(ax, all_loss_history, save_path=None, y_max=None, legend=False):
     """
     Usage:
     plot_loss_history(data_list, save_path=None, y_max=None)
@@ -68,9 +68,6 @@ def plot_loss_history(all_loss_history, save_path=None, y_max=None, legend=False
     # Set ggplot style
     plt.style.use("ggplot")
 
-    fig, ax = plt.subplots()
-    fig.set_size_inches([5, 5])
-
     def create_plot_config(
         all_loss_history: Dict[str, List[float]],
     ) -> List[Dict[str, Any]]:
@@ -79,7 +76,7 @@ def plot_loss_history(all_loss_history, save_path=None, y_max=None, legend=False
             return [
                 {
                     "data": all_loss_history[model_name],
-                    "color": model_color[model_name],
+                    "color": model_color_losses[model_name],
                     "name": model_name,
                     "alpha": 1.0,
                     "window": 100,
@@ -97,9 +94,6 @@ def plot_loss_history(all_loss_history, save_path=None, y_max=None, legend=False
 
     data_list = create_plot_config(all_loss_history)
 
-    print("\nLoss values at iteration 12500:")
-    print("-" * 40)
-
     for entry in data_list:
         data = entry["data"]
         color = entry["color"]
@@ -114,9 +108,6 @@ def plot_loss_history(all_loss_history, save_path=None, y_max=None, legend=False
         polyorder = 1
         smoothed_data = smooth_loss(data, smooth_alpha, window, polyorder)
 
-        # Print loss value at iteration 12500
-        final_loss = smoothed_data[-1]
-        print(f"{name:<20}: {final_loss:.6f}")
         # Plot the original data
         sns.lineplot(
             x=np.arange(len(data)),
@@ -147,13 +138,11 @@ def plot_loss_history(all_loss_history, save_path=None, y_max=None, legend=False
                 linewidth=1.5,
             )
 
-    print("-" * 40)
-
     ax.set_yscale("log")
 
-    x_ticks = np.arange(0, len(data), int(len(data) / 4))
-    ax.set_xticks(x_ticks)
-    ax.set_xticklabels(x_ticks)
+    # x_ticks = np.arange(0, len(data), int(len(data) / 4))
+    # ax.set_xticks(x_ticks)
+    # ax.set_xticklabels(x_ticks)
 
     ax.set_xlabel("Epochs →", fontsize=MEDIUM_SIZE, color="grey", labelpad=10)
     ax.set_ylabel("Loss (log) →", fontsize=MEDIUM_SIZE, color="grey", labelpad=10)
@@ -174,29 +163,24 @@ def plot_loss_history(all_loss_history, save_path=None, y_max=None, legend=False
     if y_max is not None:
         ax.set_ylim(top=y_max)
 
-    existing_legend = ax.get_legend()
-    if existing_legend is not None:
-        existing_legend.remove()
+    ax.legend().set_visible(False)
+    # existing_legend = ax.get_legend()
+    # if existing_legend is not None:
+    #     existing_legend.remove()
 
-    if legend:
-        legend = ax.legend(
-            loc="upper right",
-            fontsize=LEGEND_SIZE,
-            frameon=True,
-            ncol=1,  # Changed to 3 columns
-            borderaxespad=0.5,
-            bbox_to_anchor=(1, 1),
-            handlelength=1.5,
-            handletextpad=0.5,
-        )
-        legend.get_frame().set_facecolor("white")
-        legend.get_frame().set_alpha(0.9)
-        legend.get_frame().set_edgecolor("black")
-        legend.get_frame().set_linewidth(1.5)
-    plt.tight_layout()
-
-    plt.savefig(save_path, dpi=300, bbox_inches="tight")
-    plt.show()
-    plt.close(
-        "all",
-    )
+    # if legend:
+    #     legend = ax.legend(
+    #         loc="upper right",
+    #         fontsize=LEGEND_SIZE,
+    #         frameon=True,
+    #         ncol=1,  # Changed to 3 columns
+    #         borderaxespad=0.5,
+    #         bbox_to_anchor=(1, 1),
+    #         handlelength=1.5,
+    #         handletextpad=0.5,
+    #     )
+    #     legend.get_frame().set_facecolor("white")
+    #     legend.get_frame().set_alpha(0.9)
+    #     legend.get_frame().set_edgecolor("black")
+    #     legend.get_frame().set_linewidth(1.5)
+    return ax
