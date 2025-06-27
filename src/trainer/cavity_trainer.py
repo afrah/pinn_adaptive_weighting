@@ -12,11 +12,11 @@ from src.trainer import cavity_train
 from src.utils.contour_plot import ContourPlotter
 from src.utils.error_metrics import lp_error
 from src.utils.logger import Logging
-from src.utils.plot_loss import plot_loss_history
+from src.utils.plot_loss import plot_loss_history_dict
 
 output_dim = 3
 input_dim = 3
-hidden_dim = 300
+hidden_dim = 350
 network = [input_dim, hidden_dim, hidden_dim, hidden_dim, output_dim]
 
 
@@ -24,16 +24,17 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 config = {
     "batch_size": 128,
-    "epochs": 40000,
+    "epochs": 60000,
     "lr": 0.0001,
     "seed": 1,
-    "print_every": 2000,
+    "print_every": 4000,
+    "update_weight_every": 1,
     "log_path": "./checkpoints/cavity",
     "network": network,
     "activation": "tanh",
     "device": DEVICE,
-    "loss_list": ["phy", "left", "right", "bottom", "up", "initial"],
-    "weighting": "Grad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm"
+    "loss_list": ["phy", "left", "right", "bottom", "up", "initial", "sensors"],
+    "weighting": "RBA",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
 }
 
 
@@ -47,14 +48,10 @@ obj = CavityDatasetFromFile(data_file, DEVICE)
 train_dataloader = obj.__getitem__()
 
 
-# model = CavityHybridPINN(args , logger ,
-#                      data=train_dataloader )
-
 model = ClassicalSolver(logger, config, data=train_dataloader).to(DEVICE)
-# Training loop
-logger.print(f"The settings used: {config}")
+model.logger.print("The settings used:")
 for key, value in config.items():
-    logger.print(f"{key} : {value}")
+    model.logger.print(f"{key} : {value}")
 
 model.logger.print(f"device: {model.device}")
 
@@ -67,9 +64,10 @@ model.save_state(config["epochs"])
 
 
 model.logger.print("Training completed successfuly!")
-
-
-### Prediction
+model.logger.print("The settings used:")
+for key, value in config.items():
+    model.logger.print(f"{key} : {value}")
+###
 
 skip = 1
 tstep = 101
@@ -107,17 +105,16 @@ p_pred = predictions[:, 2:3].numpy()
 
 
 text = "RelL2_"
-# logger.print("\n Relative L2 ERROR:")
 u_error2 = lp_error(u_pred, ufa, (text + "U%"), logger, 2)
 v_error2 = lp_error(v_pred, vfa, (text + "V%"), logger, 2)
 p_error2 = lp_error(p_pred, pfa, (text + "P%"), logger, 2)
 
 for keys in model.loss_history.keys():
-    logger.print(f"key: {keys}, Final loss {model.loss_history[keys][-1]:.2e}")
+    model.logger.print(f"key: {keys}, Final loss {model.loss_history[keys][-1]:.2e}")
 
-logger.print("******************************\n")
+model.logger.print("******************************\n")
 
-logger.print("file directory:", logger.get_output_dir())
+model.logger.print(f"file directory: {model.logger.get_output_dir()}")
 
 tstep = new_shape[0]
 xstep = new_shape[1]
@@ -180,14 +177,14 @@ visualization_data = [
 ]
 titles = [
     f"Exact\n{'$u(x)$'}",
-    f"Classical PINN Prediction\n{'$u(x)$'}",
-    "Absolute Error\nCLassic PINN",
+    f"PINN\n{'$u(x)$'}",
+    "PINN\nAbsolute Error",
     f"Exact\n{'$v(x)$'}",
-    f"Classical PINN Prediction\n{'$v(x)$'}",
-    "Absolute Error\nCLassic PINN",
+    f"PINN\n{'$v(x)$'}",
+    "PINN\nAbsolute Error",
     f"Exact\n{'$p(x)$'}",
-    f"Classical PINN Prediction\n{'$p(x)$'}",
-    "Absolute Error\nCLassic PINN",
+    f"PINN\n{'$p(x)$'}",
+    "PINN\nAbsolute Error",
 ]
 
 
@@ -207,10 +204,9 @@ plotter.draw_contourf_regular_2D(
     ticks=ticks,
 )
 
-loss_history = model.loss_history
-
-plot_loss_history(
-    loss_history,
+print(model.loss_history.keys())
+plot_loss_history_dict(
+    model.loss_history,
     os.path.join(logger.get_output_dir(), "loss_history_cavity.png"),
     y_max=20,
     legend=True,

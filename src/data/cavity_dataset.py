@@ -10,7 +10,7 @@ rightP = 0.15
 bottomP = 0.15
 upP = 0.15
 initialP = 0.15
-sensorP = 0.005
+sensorP = 0.0015
 
 
 def generate_sobol_sequence(low, high, n):
@@ -27,10 +27,6 @@ class CavityDatasetFromFile(object):
     def __init__(self, data_file, device):
         [domain, sensors, left, right, bottom, up, initial] = process_file(
             data_file, domainP, sensorP, leftP, rightP, bottomP, upP, initialP, dist
-        )
-
-        print(
-            f"{domain.shape=}, {left.shape=}, {bottom.shape=}, {up.shape=}, {right.shape=}, {initial.shape=}, {sensors.shape=}"
         )
 
         max_size = np.max(
@@ -71,13 +67,17 @@ class CavityDatasetFromFile(object):
         self.uvp_sensors = torch.tensor(sensors[:, 3:6], dtype=torch.float32).to(device)
 
         # # Debugging purpose
-        # print(f"CavityDatasetFromFile:__init__")
-        # print(f"{self.txy_domain.shape=}, {self.uvp_domain.shape=}")
-        # print(f"{self.txy_left.shape=}, {self.uvp_left.shape=}")
-        # print(f"{self.txy_right.shape=}, {self.uvp_right.shape=}")
-        # print(f"{self.txy_bottom.shape=}, {self.uvp_bottom.shape=}")
-        # print(f"{self.txy_up.shape=}, {self.uvp_up.shape=}")
-        # print(f"{self.txy_initial.shape=}, {self.uvp_initial.shape=}")
+        print(f"training domain shape: {self.txy_domain.shape=}, from {domain.shape=}")
+        print(f"training left shape: {self.txy_left.shape=}, from {left.shape=}")
+        print(f"training right shape: {self.txy_right.shape=}, from {right.shape=}")
+        print(f"training bottom shape: {self.txy_bottom.shape=}, from {bottom.shape=}")
+        print(f"training up shape: {self.txy_up.shape=}, from {up.shape=}")
+        print(
+            f"training initial shape: {self.txy_initial.shape=}, from {initial.shape=}"
+        )
+        print(
+            f"training sensors shape: {self.txy_sensors.shape=}, from {sensors.shape=}"
+        )
 
         self.size = max_size
 

@@ -10,10 +10,9 @@ from src.nn.pde import navier_stokes_2D_IBM
 from src.trainer_M1.base_trainer import BaseTrainer
 from src.nn.nn_functions import MSE
 from src.utils.max_eigenvlaue_of_hessian import power_iteration
-from src.utils.adaptive_weighting import adapt_weight_RBA
+from src.utils.adaptive_weighting import update_weight_RBA
 
 ## End: Importing local packages
-m
 
 
 class Trainer(BaseTrainer):
@@ -61,7 +60,7 @@ class Trainer(BaseTrainer):
 
         bclosses = self._compute_losses()
         if self.config.get("weighting") == "RBA":
-            self.weights = adapt_weight_RBA(
+            self.weights = update_weight_RBA(
                 bclosses, self.weights, self.ETA, self.GAMMA
             )
 

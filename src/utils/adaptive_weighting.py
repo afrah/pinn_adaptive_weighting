@@ -1,9 +1,12 @@
 import torch
+import sys
+import torch.nn as nn
+from typing import Dict
 
 
-def adapt_weight_RBA(bclosses, weights, ETA=0.5, GAMMA=0.5):
+def update_weight_RBA(bclosses, weights, ETA=0.5, GAMMA=0.5, logger=None):
     """
-    Correct RBA implementation based on the paper:
+    RBA implementation based on the paper:
     "Residual-based attention in physics-informed neural networks"
 
     The update rule from the paper (Equation 12):
@@ -22,37 +25,29 @@ def adapt_weight_RBA(bclosses, weights, ETA=0.5, GAMMA=0.5):
 
     for key in bclosses.keys():
         if key in weights:
-            # Get the residuals (loss values) for this term
             residuals = bclosses[key]  # Shape: [batch_size] or scalar
 
-            # Ensure residuals is a tensor with proper shape
-            if residuals.dim() == 0:  # scalar
-                residuals = residuals.unsqueeze(0)
-
             # Compute |e_i| / ||e||_∞ (normalized residuals)
-            # This is the key normalization from the paper
             abs_residuals = torch.abs(residuals)
             max_residual = torch.max(abs_residuals)
-
+            # print(f"key: {key}, max_residual: {max_residual:.2e}")
             # Avoid division by zero
             if max_residual > 1e-10:
                 normalized_residuals = abs_residuals / max_residual
             else:
                 normalized_residuals = torch.zeros_like(abs_residuals)
+                if logger is not None:
+                    logger.print(
+                        f"warning: key: {key}, max_residual is too small: {max_residual}, setting normalized_residuals to zero"
+                    )
+                else:
+                    print(
+                        f"warning: key: {key}, max_residual is too small: {max_residual}, setting normalized_residuals to zero"
+                    )
+                sys.exit(1)
 
             # Apply the RBA update rule: λ^(k+1) = γλ^k + η* * normalized_residuals
             current_weights = weights[key]
-
-            # Ensure shapes match for broadcasting
-            if current_weights.shape != normalized_residuals.shape:
-                if normalized_residuals.numel() == 1:
-                    # If single residual, broadcast to match weights shape
-                    normalized_residuals = normalized_residuals.expand_as(
-                        current_weights
-                    )
-                else:
-                    # Reshape weights to match residuals if needed
-                    current_weights = current_weights.view_as(normalized_residuals)
 
             # RBA update equation
             updated_weights[key] = (
@@ -63,6 +58,69 @@ def adapt_weight_RBA(bclosses, weights, ETA=0.5, GAMMA=0.5):
 
 
 def mask_function(lambda_vals, mask_type="polynomial", mask_power=2):
+    """
+    Mask function m(λ) that is nonnegative, differentiable, and strictly increasing
+
+    From SA-PINN paper: "where the self-adaptation mask function m(λ) defined on [0,∞)
+    is a nonnegative, differentiable on (0,+∞), strictly increasing function of λ"
+    """
+    if mask_type == "polynomial":
+        # m(λ) = c * λ^q where c, q > 0
+        # This is the most common choice in the paper
+        return torch.clamp(lambda_vals, min=1e-6, max=1.0e2) ** mask_power
+
+    elif mask_type == "sigmoid":
+        # Modified sigmoid that doesn't saturate
+        # m(λ) = λ * sigmoid(λ) - always increasing and unbounded
+        sig = torch.sigmoid(lambda_vals)
+        return lambda_vals * sig
+
+    elif mask_type == "exponential":
+        # m(λ) = exp(λ) - 1 (shifted exponential)
+        return torch.expm1(lambda_vals)  # exp(λ) - 1, numerically stable
+
+    elif mask_type == "softplus":
+        # m(λ) = log(1 + exp(λ)) - smooth ReLU-like function
+        return torch.nn.functional.softplus(lambda_vals)
+
+    elif mask_type == "scaled_sigmoid":
+        # m(λ) = scale * sigmoid(λ) where scale grows with λ
+        # This creates a smooth transition that doesn't saturate
+        scale = 1 + lambda_vals
+        return scale * torch.sigmoid(lambda_vals)
+
+    else:
+        raise ValueError(f"Unknown mask type: {mask_type}")
+
+
+def mask_derivative(lambda_vals, mask_type="polynomial", mask_power=2):
+    """
+    Derivative of the mask function m'(λ)
+    Required for gradient computation in SA-PINN training
+    """
+    if mask_type == "polynomial":
+        return mask_power * torch.clamp(lambda_vals, min=1e-66, max=1.0e2) ** (
+            mask_power - 1
+        )
+
+    elif mask_type == "sigmoid":
+        sig = torch.sigmoid(lambda_vals)
+        # d/dλ [λ * sigmoid(λ)] = sigmoid(λ) + λ * sigmoid(λ) * (1 - sigmoid(λ))
+        return sig + lambda_vals * sig * (1 - sig)
+
+    elif mask_type == "exponential":
+        return torch.exp(lambda_vals)
+
+    elif mask_type == "softplus":
+        return torch.sigmoid(lambda_vals)
+
+    elif mask_type == "scaled_sigmoid":
+        sig = torch.sigmoid(lambda_vals)
+        # d/dλ [(1 + λ) * sigmoid(λ)]
+        return sig + (1 + lambda_vals) * sig * (1 - sig)
+
+    else:
+        raise ValueError(f"Unknown mask type: {mask_type}")
     """
     Mask function m(λ) that is nonnegative, differentiable, and strictly increasing
     """
@@ -77,39 +135,37 @@ def mask_function(lambda_vals, mask_type="polynomial", mask_power=2):
 
 
 def update_sa_weights(
-    residuals_dict, sa_weights, mask_type="polynomial", mask_power=2, sa_lr=0.01
+    residuals_dict, sa_weights, mask_type="polynomial", mask_power=2, sa_lr=0.001
 ):
     """
     Update SA weights using gradient ascent
     """
     for key, residuals in residuals_dict.items():
+        if residuals.min() < 0:
+            print(
+                f"negative value detetected.\nResiduals for {key}: min={residuals.min()}, max={residuals.max()}"
+            )
+            sys.exit(1)
+
         if key in sa_weights:
             weights = sa_weights[key]
-
-            # Ensure dimensions match
-            if weights.shape[0] != residuals.shape[0]:
-                weights = weights[: residuals.shape[0]]
-
             # Compute gradient of loss w.r.t. weights
             # ∇_λ L = (1/2) * m'(λ) * |residual|²
             with torch.enable_grad():
-                mask_values = mask_function(weights)
-
                 # Compute derivative of mask function
-                if mask_type == "polynomial":
-                    mask_derivative = mask_power * (
-                        torch.clamp(weights, min=1e-8) ** (mask_power - 1)
+                mprime = mask_derivative(weights, mask_type, mask_power)
+                if mprime.min() < 0:
+                    print(
+                        f"negative value detetected.\nResiduals for {key}: min={mprime.min()}, max={mprime.max()}"
                     )
-                elif mask_type == "sigmoid":
-                    sigmoid_vals = torch.sigmoid(weights)
-                    mask_derivative = sigmoid_vals * (1 - sigmoid_vals)
-
+                    sys.exit(1)
                 # Gradient ascent update (maximizing loss w.r.t. weights)
-                weight_gradient = 0.5 * mask_derivative * residuals.detach()
-
+                residuals = residuals.detach().squeeze(-1)
+                weight_gradient = 0.5 * mprime * residuals
                 # Update weights with gradient ascent
                 with torch.no_grad():
-                    sa_weights[key][: residuals.shape[0]] += sa_lr * weight_gradient
+                    sa_weights[key] += sa_lr * weight_gradient
+                    # sa_weights[key] = torch.clamp(sa_weights[key], min=1e-6)
 
     return sa_weights
 
@@ -140,42 +196,29 @@ def compute_gradients(model, loss):
     return max_grad, mean_grad
 
 
-def update_weights_grad_stat(model, loss_list, alpha, weights):
+def update_weights_LRA(model, loss_list, alpha, weights):
     loss_grads = {}
-    device = next(model.parameters()).device
 
-    # Compute gradients for each loss
     for loss_name, loss in loss_list.items():
         loss_grads[loss_name] = compute_gradients(model, loss)
 
-    if loss_grads:
-        # Collect max gradients across all losses
-        max_grads = torch.tensor(
-            [grad[0] for grad in loss_grads.values()],
-        ).to(device)
-        mean_of_maxs = max_grads.mean()
+    if loss_grads and "phy" in loss_grads:
+        max_residual_grad = loss_grads["phy"][0]  # max_θn{|∇_θL_r(θ_n)|}
 
-        # Update weights for each loss
-        weight_values = {}
-        for loss in loss_list:
-            if loss in loss_grads:
-                grad_mean = loss_grads[loss][1]
-                if grad_mean != 0:  # Prevent division by zero
-                    weight_values[loss] = (
-                        alpha * weights[loss].data
-                        + (1.0 - alpha) * (mean_of_maxs / grad_mean).detach()
-                    )
+        for loss_name in loss_list:
+            if loss_name != "phy" and loss_name in loss_grads:
+                grad_mean = loss_grads[loss_name][1]  # |∇_θL_i(θ_n)|
+
+                if grad_mean > 1e-8:  # Prevent division by zero
+                    lambda_hat = max_residual_grad / grad_mean
                 else:
-                    weight_values[loss] = (
-                        alpha * weights[loss].data
-                        + (1.0 - alpha) * (mean_of_maxs / 1.0e-7).detach()
-                    )
+                    lambda_hat = max_residual_grad / 1e-8
 
-        # Find the maximum weight value for normalization
-        max_weight_value = max([w.max() for w in weight_values.values()])
+                # Correct moving average: λ_i = (1-α)λ_i + αλ̂_i
+                weights[loss_name].data = (1.0 - alpha) * weights[
+                    loss_name
+                ].data + alpha * lambda_hat.detach()
 
-        for loss in weight_values:
-            weights[loss].data = weight_values[loss] / max_weight_value
     return weights
 
 
@@ -183,55 +226,173 @@ def update_weights_grad_norm(model, loss_list, alpha, weights, initial_losses):
     """
     Update weights using GradNorm algorithm for balancing multiple tasks.
     Reference: 'GradNorm: Gradient Normalization for Adaptive Loss Balancing in Deep Multitask Networks'
+
+    Args:
+        model: The neural network model
+        loss_list: Dictionary of task losses {task_name: loss_value}
+        alpha: Asymmetry parameter (controls strength of rate balancing)
+        weights: Dictionary of current task weights {task_name: weight}
+        initial_losses: Dictionary of initial losses {task_name: initial_loss}
+
+    Returns:
+        Updated weights dictionary
     """
     device = next(model.parameters()).device
-    network_params = []
+
+    shared_params = []
     for name, param in model.named_parameters():
         if param.requires_grad and "layers" in name:
-            network_params.append(param)
+            shared_params.append(param)
 
-    # Compute gradient norms for each task
+    # Step 1: Compute gradient norms G_i^W(t) for each task
     gradient_norms = {}
-    for loss_name, loss in loss_list.items():
-        weighted_loss = weights[loss_name] * loss
 
-        grad = torch.autograd.grad(
-            weighted_loss, network_params, retain_graph=True, create_graph=True
+    for task_name, loss_value in loss_list.items():
+        # Compute weighted loss: w_i(t) * L_i(t)
+        weighted_loss = weights[task_name] * loss_value
+
+        # Compute gradients of weighted loss w.r.t. shared parameters
+        grads = torch.autograd.grad(
+            weighted_loss,
+            shared_params,
+            create_graph=True,
         )
-        grad_norm = torch.norm(torch.cat([g.view(-1) for g in grad]))
-        gradient_norms[loss_name] = grad_norm
 
-    # Compute the average gradient norm across tasks
+        # Compute L2 norm of gradients
+        grad_norm = torch.norm(torch.cat([g.view(-1) for g in grads if g is not None]))
+        gradient_norms[task_name] = grad_norm
+
+    # Step 2: Compute average gradient norm G_W(t)
     G_avg = torch.stack(list(gradient_norms.values())).mean()
 
-    # Compute relative inverse training rate for each task
-    task_loss_ratios = {}
-    for loss_name, loss in loss_list.items():
-        task_loss_ratios[loss_name] = loss.detach() / (initial_losses[loss_name] + 1e-8)
+    # Step 3: Compute loss ratios L̃_i(t) = L_i(t) / L_i(0)
+    loss_ratios = {}
+    for task_name, loss_value in loss_list.items():
+        # Add small epsilon to avoid division by zero
+        loss_ratios[task_name] = loss_value.detach() / (
+            initial_losses[task_name].item() + 1e-8
+        )
 
-    r_hat = {}
-    r_avg = sum(task_loss_ratios.values()) / len(task_loss_ratios)
-    for loss_name in loss_list:
-        r_hat[loss_name] = task_loss_ratios[loss_name] / r_avg
+    # Step 4: Compute relative inverse training rates r_i(t)
+    avg_loss_ratio = sum(loss_ratios.values()) / len(loss_ratios)
+    relative_rates = {}
+    for task_name in loss_list.keys():
+        relative_rates[task_name] = loss_ratios[task_name] / (avg_loss_ratio + 1e-8)
 
-    # Compute GradNorm loss
-    grad_norm_loss = 0.0
-    for loss_name in loss_list:
-        target = (G_avg * (r_hat[loss_name] ** alpha)).detach()
-        grad_norm_loss += torch.abs(gradient_norms[loss_name] - target)
+    # Step 5: Compute target gradient norms
+    # Target: G_W(t) × [r_i(t)]^α
+    target_norms = {}
+    for task_name in loss_list.keys():
+        target_norms[task_name] = G_avg * (relative_rates[task_name] ** alpha)
 
-    # Update the weights
-    gradnorm_grads = torch.autograd.grad(
-        grad_norm_loss, [weights[k] for k in weights.keys()], retain_graph=True
+    # Step 6: Compute GradNorm loss L_grad
+    # L_grad = Σ |G_i^W(t) - G_W(t) × [r_i(t)]^α|_1
+    grad_norm_loss = torch.tensor(0.0, device=device, requires_grad=True)
+    for task_name in loss_list.keys():
+        grad_norm_loss = grad_norm_loss + torch.abs(
+            gradient_norms[task_name] - target_norms[task_name].detach()
+        )
+
+    # Step 7: Compute gradients of L_grad w.r.t. weights w_i
+    weight_params = [weights[task_name] for task_name in loss_list.keys()]
+
+    try:
+        gradnorm_grads = torch.autograd.grad(
+            grad_norm_loss, weight_params, retain_graph=False, create_graph=True
+        )
+    except RuntimeError as e:
+        print(f"GradNorm gradient computation failed: {e}")
+        return -1
+
+    # Step 8: Update weights using gradient ascent (since we want to maximize in direction of gradient)
+    learning_rate = model.config.get(
+        "gradnorm_lr", 0.001
+    )  # Use separate LR for GradNorm
+
+    with torch.no_grad():
+        for idx, task_name in enumerate(loss_list.keys()):
+            if gradnorm_grads[idx] is not None:
+                weights[task_name] = (
+                    weights[task_name] - learning_rate * gradnorm_grads[idx]
+                )
+
+                weights[task_name] = torch.clamp(weights[task_name], min=1e-8)
+
+    # Step 9: Renormalize weights so that Σ w_i = T (number of tasks)
+    with torch.no_grad():
+        total_weight = sum(weights[task_name].item() for task_name in weights.keys())
+        num_tasks = len(weights)
+
+        if total_weight > 1e-8:  # Avoid division by zero
+            for task_name in weights.keys():
+                weights[task_name] = weights[task_name] * (num_tasks / total_weight)
+
+    return weights
+
+
+def update_weights_unified_sa_gradnorm(
+    model: nn.Module,
+    loss_list: Dict[str, torch.Tensor],
+    alpha: float,
+    weights: nn.ParameterDict,
+    initial_losses: Dict[str, torch.Tensor],
+    sa_lr: float = 0.001,
+    beta: float = 0.5,  # Balance between GradNorm and SA
+    mask_type: str = "polynomial",
+    mask_power: int = 2,
+):
+    """
+    Update weights using GradNorm algorithm for balancing multiple tasks.
+    Reference: 'GradNorm: Gradient Normalization for Adaptive Loss Balancing in Deep Multitask Networks'
+
+    Args:
+        model: The neural network model
+        loss_list: Dictionary of task losses {task_name: loss_value}
+        alpha: Asymmetry parameter (controls strength of rate balancing)
+        weights: Dictionary of current task weights {task_name: weight}
+        initial_losses: Dictionary of initial losses {task_name: initial_loss}
+
+    Returns:
+        Updated weights dictionary
+
+    """
+
+    weights_4grad_nrom = {key: torch.mean(value) for key, value in weights.items()}
+
+    lost_weights_4grad_norm = {
+        key: torch.mean(value) for key, value in loss_list.items()
+    }
+    initial_losses_4grad_norm = {
+        key: torch.mean(value) for key, value in initial_losses.items()
+    }
+
+    sa_weights = update_sa_weights(
+        loss_list, weights, mask_type, mask_power
+    )  # inplcae-modification of weights
+
+    gradnorm_weights = update_weights_grad_norm(
+        model,
+        lost_weights_4grad_norm,
+        alpha,
+        weights_4grad_nrom,
+        initial_losses_4grad_norm,
     )
-    with torch.no_grad():
-        for idx, key in enumerate(weights.keys()):
-            weights[key] -= model.config["lr"] * gradnorm_grads[idx]
 
-    # Re-normalize the weights to sum to the number of tasks
-    total_weight = sum([weights[k].item() for k in weights.keys()])
-    with torch.no_grad():
-        for key in weights.keys():
-            weights[key] *= len(weights) / (total_weight + 1e-8)
+    gradnorm_weights_expanded = {}
+    device = next(iter(weights.values())).device
+
+    for key in weights.keys():
+        scalar_weight = gradnorm_weights[key]
+
+        target_shape = sa_weights[key].shape
+        gradnorm_weights_expanded[key] = torch.full(
+            target_shape, scalar_weight, device=device, dtype=sa_weights[key].dtype
+        )
+
+    for key in weights.keys():
+        beta = 0.5
+        weights[key].data = (1 - beta) * sa_weights[
+            key
+        ] + beta * gradnorm_weights_expanded[key]
 
     return weights

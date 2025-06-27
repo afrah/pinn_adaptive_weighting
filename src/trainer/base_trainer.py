@@ -36,8 +36,12 @@ class ClassicalSolver(nn.Module):
 
         if self.config.get("weighting") == "RBA":
             self.weights = {
-                key: torch.zeros(
-                    self.batch_size, 1, dtype=torch.float32, device=self.device
+                key: torch.ones(
+                    self.batch_size,
+                    1,
+                    dtype=torch.float32,
+                    device=self.device,
+                    requires_grad=False,
                 )
                 for key in self.config["loss_list"]
             }
@@ -45,16 +49,22 @@ class ClassicalSolver(nn.Module):
             self.GAMMA = self.config.get("rba_gamma", 0.5)  # γ (decay parameter)
 
         elif self.config.get("weighting") == "SA":
-            self.sa_lr = self.config.get("sa_learning_rate", 0.01)
+            self.sa_lr = self.config.get("sa_learning_rate", 0.001)
             self.mask_type = self.config.get(
-                "mask_type", "polynomial"
-            )  # polynomial, sigmoid
+                "mask_type",
+                "polynomial",  # options: "polynomial", "sigmoid", "exponential", "softplus", "scaled_sigmoid"
+            )
             self.mask_power = self.config.get("mask_power", 2)
 
             self.weights = nn.ParameterDict()
             for key in self.config["loss_list"]:
                 self.weights[key] = nn.Parameter(
-                    torch.ones(self.batch_size, requires_grad=True, device=device)
+                    torch.ones(
+                        self.batch_size,
+                        dtype=torch.float32,
+                        requires_grad=True,
+                        device=self.device,
+                    )
                 )
 
         elif self.config.get("weighting") == "LRA":
@@ -70,18 +80,41 @@ class ClassicalSolver(nn.Module):
             }
 
         elif self.config.get("weighting") == "Grad_norm":
+            self.gradnorm_alpha = self.config.get("gradnorm_alpha", 0.5)
             self.initial_losses = None
             self.weights = nn.ParameterDict(
                 {
                     key: nn.Parameter(
-                        torch.tensor(1.0, device=device, requires_grad=True)
+                        torch.tensor(
+                            1.0,
+                            dtype=torch.float32,
+                            requires_grad=True,
+                            device=self.device,
+                        )
                     )
                     for key in self.config["loss_list"]
                 }
             )
+        elif self.config.get("weighting") == "SAGrad_norm":
+            self.gradnorm_alpha = self.config.get("gradnorm_alpha", 0.5)
+            self.initial_losses = None
+            self.sa_lr = self.config.get("sa_learning_rate", 0.001)
+            self.mask_type = self.config.get(
+                "mask_type",
+                "polynomial",  # options: "polynomial", "sigmoid"
+            )
+            self.mask_power = self.config.get("mask_power", 2)
 
-        else:
-            self.weights = {key: torch.tensor(1.0) for key in self.config["loss_list"]}
+            self.weights = nn.ParameterDict()
+            for key in self.config["loss_list"]:
+                self.weights[key] = nn.Parameter(
+                    torch.ones(
+                        self.batch_size,
+                        dtype=torch.float32,
+                        requires_grad=True,
+                        device=self.device,
+                    )
+                )
 
         for index in range(len(self.network) - 1):
             self.layers.append(
@@ -92,11 +125,14 @@ class ClassicalSolver(nn.Module):
             filter(lambda p: p.requires_grad, self.parameters()),
             lr=self.config["lr"],
         )
-
-        self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            self.optimizer, mode="min", factor=0.95, patience=3000
-        )
-
+        if self.config.get("weighting") in ["Fixed", "RBA", "LRA"]:
+            self.scheduler = torch.optim.lr_scheduler.StepLR(
+                self.optimizer, step_size=10000, gamma=0.9
+            )
+        else:
+            self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+                self.optimizer, mode="min", factor=1.0e-6, patience=10000, verbose=True
+            )
         self.loss_fn = torch.nn.MSELoss()
         self.epoch_loss = {loss: 0.0 for loss in self.config["loss_list"]}
 
@@ -127,7 +163,7 @@ class ClassicalSolver(nn.Module):
             self.loss_history[key].append(self.epoch_loss[key].item())
 
     def forward(self, x, min_x=0.0, max_x=1.0) -> torch.Tensor:
-        x = 2.0 * (x - min_x) / (max_x - min_x) - 1.0
+        # x = 2.0 * (x - min_x) / (max_x - min_x) - 1.0
 
         for index in range(len(self.layers[:-1])):
             x = self.layers[index](x)
