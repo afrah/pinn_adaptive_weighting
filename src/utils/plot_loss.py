@@ -14,6 +14,10 @@ PLOT_STYLES = {
     "up": "-",
     "initial": "-",
     "sensors": "-",
+    "wall": "-",
+    "domain": "-",
+    "inlet": "-",
+    "outlet": "-",
 }
 
 

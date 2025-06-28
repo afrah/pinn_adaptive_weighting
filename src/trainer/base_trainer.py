@@ -125,7 +125,13 @@ class ClassicalSolver(nn.Module):
             filter(lambda p: p.requires_grad, self.parameters()),
             lr=self.config["lr"],
         )
-        if self.config.get("weighting") in ["Fixed", "RBA", "LRA"]:
+        if self.config.get("weighting") in [
+            "Fixed",
+            "RBA",
+            "LRA",
+            "Grad_norm",
+            "SAGrad_norm",
+        ]:
             self.scheduler = torch.optim.lr_scheduler.StepLR(
                 self.optimizer, step_size=10000, gamma=0.9
             )

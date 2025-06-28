@@ -5,12 +5,12 @@ import pandas as pd
 
 # Distribution and sampling percentages for Poiseuille flow
 dist = "Sobol"
-domainP = 0.01  # Domain physics points
-inletP = 0.15  # Inlet boundary points
-outletP = 0.15  # Outlet boundary points
-wallP = 0.15  # Wall boundary points
-initialP = 0.15  # Initial condition points
-sensorP = 0.0015  # Sensor measurement points
+domainP = 0.0005  # Domain physics points
+inletP = 0.2  # Inlet boundary points
+outletP = 0.2  # Outlet boundary points
+wallP = 0.0015  # Wall boundary points
+initialP = 0.010  # Initial condition points
+sensorP = 0.0001  # Sensor measurement points
 
 
 def generate_sobol_sequence(low, high, n):
@@ -131,7 +131,7 @@ class PoiseuilleDatasetFromFile(object):
 
 
 def process_file(
-    data_file="./datasets/poiseuille.mat",
+    data_file="./datasets/PP17082023_v2.mat",
     domainP=0.01,
     sensorP=0.005,
     inletP=0.15,
@@ -164,32 +164,14 @@ def process_file(
 
     # Extract different regions from the dataset
     # Adjust these field names based on your actual .mat file structure
-    domain = pd.DataFrame(data["poiseuille_internal"]).T.to_numpy()
+    domain = pd.DataFrame(data["domain"]).T.to_numpy()
 
     # Boundary conditions - adjust field names as needed
-    poiseuille_boundaries = pd.DataFrame(data["poiseuille_boundaries"]).T.to_numpy()
-
-    # Split boundaries based on spatial coordinates
-    # For Poiseuille flow: inlet (x=x_min), outlet (x=x_max), walls (y=±h/2)
-
-    # Inlet: typically at x = x_min
-    inlet = poiseuille_boundaries[
-        poiseuille_boundaries[:, 1] == poiseuille_boundaries[:, 1].min()
-    ]
-
-    # Outlet: typically at x = x_max
-    outlet = poiseuille_boundaries[
-        poiseuille_boundaries[:, 1] == poiseuille_boundaries[:, 1].max()
-    ]
-
-    # Walls: typically at y = ±h/2 (top and bottom walls)
-    wall = poiseuille_boundaries[
-        (poiseuille_boundaries[:, 1] != poiseuille_boundaries[:, 1].min())
-        & (poiseuille_boundaries[:, 1] != poiseuille_boundaries[:, 1].max())
-    ]
-
-    # Initial conditions: t = 0
-    initial = domain[domain[:, 0] == domain[:, 0].min()]
+    inlet = pd.DataFrame(data["INLET"]).T.to_numpy()
+    outlet = pd.DataFrame(data["OUTLET"]).T.to_numpy()
+    wall = pd.DataFrame(data["WALL"]).T.to_numpy()
+    initial = pd.DataFrame(data["INITIAL"]).T.to_numpy()
+    sensors = pd.DataFrame(data["domain"]).T.to_numpy()
 
     # Prepare data for sampling
     data_arrays = [domain, domain, inlet, outlet, wall, initial]
@@ -232,7 +214,7 @@ if __name__ == "__main__":
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     try:
-        dataset = PoiseuilleDatasetFromFile("./datasets/poiseuille.mat", device)
+        dataset = PoiseuilleDatasetFromFile("./datasets/PP17082023_v2.mat", device)
         coordinates, solutions = dataset.__getitem__()
 
         print("\nDataset loaded successfully!")
