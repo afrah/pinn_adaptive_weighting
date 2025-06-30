@@ -14,8 +14,8 @@ model_color_losses = {
     "bottom": "#4daf4a",
     "up": "#ff7f00",
     "initial": "#e41a1c",
-    "sensors": "#310aef",
-    "wall": "#3051b8",
+    "sensors": "#ff7f00",
+    "wall": "#984ea3",
     "inlet": "#a65628",
     "outlet": "#4daf4a",
 }

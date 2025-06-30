@@ -34,7 +34,7 @@ config = {
     "activation": "tanh",
     "device": DEVICE,
     "loss_list": ["phy", "left", "right", "bottom", "up", "initial", "sensors"],
-    "weighting": "Grad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
+    "weighting": "SAGrad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
 }
 
 
@@ -109,11 +109,13 @@ u_error2 = lp_error(u_pred, ufa, (text + "U%"), logger, 2)
 v_error2 = lp_error(v_pred, vfa, (text + "V%"), logger, 2)
 p_error2 = lp_error(p_pred, pfa, (text + "P%"), logger, 2)
 
+training_loss_sum = 0
 for keys in model.loss_history.keys():
+    training_loss_sum += model.loss_history[keys][-1]
     model.logger.print(f"key: {keys}, Final loss {model.loss_history[keys][-1]:.2e}")
 
 model.logger.print("******************************\n")
-
+model.logger.print(f"training loss sum: {training_loss_sum:.2e}")
 model.logger.print(f"file directory: {model.logger.get_output_dir()}")
 
 tstep = new_shape[0]

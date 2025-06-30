@@ -1,12 +1,15 @@
 import torch
 import torch.nn as nn
 import os
-
+from src.nn.bspline import KAN
+from src.nn.tanh import PINNKAN
 from src.utils.logger import Logging
 
 
 class ClassicalSolver(nn.Module):
-    def __init__(self, logger: Logging, args=None, data=None, device=None):
+    def __init__(
+        self, logger: Logging, args=None, data=None, device=None, activation=None
+    ):
         super().__init__()
         self.logger = logger
         self.device = (
@@ -25,15 +28,22 @@ class ClassicalSolver(nn.Module):
         self.trace_jacobian_ic_log = []
         self.trace_jacobian_res_log = []
 
-        self.activation = nn.Tanh()
+        # self.activation = nn.Tanh()
 
         self.batch_size = self.config["batch_size"]
         self.epochs = self.config["epochs"]
         self.optimizer = None
         self.scheduler = None
         self.network = self.config["network"]
-        self.layers = nn.ModuleList().to(self.device)
-
+        # self.layers = nn.ModuleList().to(self.device)
+        if activation == "bspline":
+            self.model = KAN(self.network, device=self.device)
+        elif activation == "tanh":
+            self.model = PINNKAN(self.network, device=self.device)
+        else:
+            print(f"Unknown activation: {activation}")
+            exit()
+        self.model.to(self.device)
         if self.config.get("weighting") == "RBA":
             self.weights = {
                 key: torch.ones(
@@ -116,42 +126,24 @@ class ClassicalSolver(nn.Module):
                     )
                 )
 
-        for index in range(len(self.network) - 1):
-            self.layers.append(
-                nn.Linear(self.network[index], self.network[index + 1]).to(self.device)
-            )
+        # for index in range(len(self.network) - 1):
+        #     self.layers.append(
+        #         nn.Linear(self.network[index], self.network[index + 1]).to(self.device)
+        #     )
 
-        self.optimizer = torch.optim.Adam(
-            filter(lambda p: p.requires_grad, self.parameters()),
-            lr=self.config["lr"],
-        )
-        if self.config.get("weighting") in [
-            "Fixed",
-            "RBA",
-            "LRA",
-            "Grad_norm",
-            "SAGrad_norm",
-        ]:
-            self.scheduler = torch.optim.lr_scheduler.StepLR(
-                self.optimizer, step_size=10000, gamma=0.9
-            )
-        else:
-            self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-                self.optimizer, mode="min", factor=1.0e-6, patience=10000, verbose=True
-            )
         self.loss_fn = torch.nn.MSELoss()
         self.epoch_loss = {loss: 0.0 for loss in self.config["loss_list"]}
 
         self._initialize_logging()
-        self._initialize_weights()
+        # self._initialize_weights()
 
-    def _initialize_weights(self):
-        """Apply Xavier initialization to all layers."""
-        for layer in self.layers:
-            if isinstance(layer, nn.Linear):
-                nn.init.xavier_normal_(layer.weight)
-                if layer.bias is not None:
-                    nn.init.zeros_(layer.bias)
+        # def _initialize_weights(self):
+        #     """Apply Xavier initialization to all layers."""
+        #     for layer in self.layers:
+        #         if isinstance(layer, nn.Linear):
+        #             nn.init.xavier_normal_(layer.weight)
+        #             if layer.bias is not None:
+        #                 nn.init.zeros_(layer.bias)
 
     def _initialize_logging(self):
         self.log_path = self.logger.get_output_dir()
@@ -168,21 +160,21 @@ class ClassicalSolver(nn.Module):
         for key in self.config["loss_list"]:
             self.loss_history[key].append(self.epoch_loss[key].item())
 
-    def forward(self, x, min_x=0.0, max_x=1.0) -> torch.Tensor:
-        # x = 2.0 * (x - min_x) / (max_x - min_x) - 1.0
+    # def forward(self, x, min_x=0.0, max_x=1.0) -> torch.Tensor:
+    #     # x = 2.0 * (x - min_x) / (max_x - min_x) - 1.0
 
-        for index in range(len(self.layers[:-1])):
-            x = self.layers[index](x)
-            x = self.activation(x)
+    #     for index in range(len(self.layers[:-1])):
+    #         x = self.layers[index](x)
+    #         x = self.activation(x)
 
-        x = self.layers[-1](x)
-        return x
+    #     x = self.layers[-1](x)
+    #     return x
 
     def save_state(self, epoch):
         state = {
             "args": self.config,
             "network": self.network,
-            "model_state_dict": self.state_dict(),
+            "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
             "scheduler_state_dict": self.scheduler.state_dict(),
             "loss_history": self.loss_history,

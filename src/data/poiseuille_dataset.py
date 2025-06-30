@@ -10,7 +10,7 @@ inletP = 0.2  # Inlet boundary points
 outletP = 0.2  # Outlet boundary points
 wallP = 0.0015  # Wall boundary points
 initialP = 0.010  # Initial condition points
-sensorP = 0.0001  # Sensor measurement points
+sensorP = 0.0002  # Sensor measurement points
 
 
 def generate_sobol_sequence(low, high, n):

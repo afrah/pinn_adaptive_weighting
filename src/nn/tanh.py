@@ -12,8 +12,9 @@ def xavier_initialization(layer):
 
 
 class PINNKAN(nn.Module):
-    def __init__(self, network, activation="tanh2"):
-        super(PINNKAN, self).__init__()
+    def __init__(self, network, device):
+        super().__init__()
+        self.device = device
         self.layers = nn.ModuleList()
         self.network = network
 
@@ -21,6 +22,9 @@ class PINNKAN(nn.Module):
             self.layers.append(
                 self._create_layer(self.network[index], self.network[index + 1])
             )
+        self.v_scale = nn.Parameter(
+            torch.tensor(1e-6, device=self.device), requires_grad=False
+        )
 
     def _create_layer(self, in_features, out_features):
         layer = nn.Linear(in_features, out_features)
@@ -29,11 +33,11 @@ class PINNKAN(nn.Module):
 
     def forward(self, input, min_x=0.0, max_x=1.0):
         # Normalize the inputs to be between -1 and 1
-        input = 2 * (input - min_x) / (max_x - min_x) - 1
+        # input = 2 * (input - min_x) / (max_x - min_x) - 1
 
         for index in range(len(self.layers[:-1])):
             input = self.layers[index](input)
             input = torch.tanh(input)
 
-        x4_output = self.layers[-1](input)
-        return x4_output
+        output = self.layers[-1](input)
+        return output

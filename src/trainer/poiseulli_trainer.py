@@ -22,23 +22,24 @@ network = [input_dim, hidden_dim, hidden_dim, hidden_dim, output_dim]
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+
 # Configuration for Poiseuille flow
 config = {
     "batch_size": 128,
     "epochs": 60000,
-    "lr": 0.0001,
+    "lr": 0.001,
     "seed": 1,
     "print_every": 4000,
     "update_weight_every": 1,
     "log_path": "./checkpoints/poiseuille",
     "network": network,
-    "activation": "tanh",
+    "activation": "tanh",  # options: tanh , bspline
     "device": DEVICE,
     "loss_list": [
-        "phy",
+        # "phy",
         "inlet",
-        "outlet",
-        "wall",
+        # "outlet",
+        # "wall",
         "initial",
         "sensors",
     ],
@@ -55,25 +56,46 @@ obj = PoiseuilleDatasetFromFile(data_file, DEVICE)
 train_dataloader = obj.__getitem__()
 
 # Initialize model
-model = ClassicalSolver(logger, config, data=train_dataloader).to(DEVICE)
-model.logger.print("The settings used:")
+solver = ClassicalSolver(
+    logger, config, data=train_dataloader, activation=config["activation"]
+).to(DEVICE)
+
+
+solver.optimizer = torch.optim.Adam(
+    filter(lambda p: p.requires_grad, solver.parameters()),
+    lr=solver.config["lr"],
+)
+# if model.config.get("weighting") in [
+#     "Grad_norm",
+#     "SAGrad_norm",
+# ]:
+#     model.scheduler = torch.optim.lr_scheduler.StepLR(
+#         model.optimizer, step_size=10000, gamma=0.9
+#     )
+# else:
+solver.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+    solver.optimizer, mode="min", factor=1.0e-6, patience=10000, verbose=True
+)
+
+
+solver.logger.print("The settings used:")
 for key, value in config.items():
-    model.logger.print(f"{key} : {value}")
+    solver.logger.print(f"{key} : {value}")
 
-model.logger.print(f"device: {model.device}")
+solver.logger.print(f"device: {solver.device}")
 
-total_params = sum(p.numel() for p in model.parameters())
-model.logger.print(f"Total number of parameters: {total_params}")
+total_params = sum(p.numel() for p in solver.parameters())
+solver.logger.print(f"Total number of parameters: {total_params}")
 
 # Train the model
-poiseulli_train.train(model)
+poiseulli_train.train(solver)
 
-model.save_state(config["epochs"])
+solver.save_state(config["epochs"])
 
-model.logger.print("Training completed successfully!")
-model.logger.print("The settings used:")
+solver.logger.print("Training completed successfully!")
+solver.logger.print("The settings used:")
 for key, value in config.items():
-    model.logger.print(f"{key} : {value}")
+    solver.logger.print(f"{key} : {value}")
 
 ####### Prediction
 
@@ -107,9 +129,9 @@ exact_p = pfa  # [1,:].reshape(100,100)[0,:]
 test_torch_data = torch.tensor(
     np.concatenate([time_, xfa, yfa], axis=1),
     dtype=torch.float32,
-).to(model.device)
+).to(solver.device)
 with torch.no_grad():
-    predictions = model.forward(test_torch_data)
+    predictions = solver.model.forward(test_torch_data)
 if predictions.is_cuda:
     predictions = predictions.cpu()
 u_pred = predictions[:, 0:1].numpy().astype(np.float32)
@@ -193,9 +215,9 @@ plotter.draw_contourf_regular_2D(
 )
 
 
-print(model.loss_history.keys())
+print(solver.loss_history.keys())
 plot_loss_history_dict(
-    model.loss_history,
+    solver.loss_history,
     os.path.join(logger.get_output_dir(), "loss_history_cavity.png"),
     y_max=20,
     legend=True,
