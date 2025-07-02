@@ -160,7 +160,7 @@ def update_sa_weights(
                 # Update weights with gradient ascent
                 with torch.no_grad():
                     sa_weights[key] += sa_lr * weight_gradient
-                    # sa_weights[key] = torch.clamp(sa_weights[key], min=1e-6)
+                    sa_weights[key] = torch.clamp(sa_weights[key], min=1e-6)
 
     return sa_weights
 
@@ -197,8 +197,8 @@ def update_weights_LRA(model, loss_list, alpha, weights):
     for key in weights.keys():
         loss_grads[key] = compute_gradients(model, loss_list[key])
 
-    if loss_grads and "phy" in loss_grads:
-        max_residual_grad = loss_grads["phy"][0]  # max_θn{|∇_θL_r(θ_n)|}
+    # if loss_grads and "phy" in loss_grads:
+    max_residual_grad = loss_grads["phy"][0]  # max_θn{|∇_θL_r(θ_n)|}
 
     for key, weight in weights.items():
         if key != "phy" and key in loss_grads:
@@ -305,7 +305,7 @@ def update_weights_grad_norm(model, loss_list, alpha, weights, initial_losses):
     with torch.no_grad():
         for idx, weight in enumerate(weights.values()):
             if gradnorm_grads[idx] is not None:
-                weight.data = weight.data + learning_rate * gradnorm_grads[idx]
+                weight.data = weight.data - learning_rate * gradnorm_grads[idx]
 
                 weight = torch.clamp(weight, min=1e-8)
 

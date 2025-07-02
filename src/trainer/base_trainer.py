@@ -1,15 +1,13 @@
 import torch
 import torch.nn as nn
 import os
-from src.nn.bspline import KAN
-from src.nn.tanh import PINNKAN
+from src.nn.bspline import BsplineModel
+from src.nn.tanh import TanhModel
 from src.utils.logger import Logging
 
 
-class ClassicalSolver(nn.Module):
-    def __init__(
-        self, logger: Logging, args=None, data=None, device=None, activation=None
-    ):
+class PINNSolver(nn.Module):
+    def __init__(self, logger: Logging, args=None, data=None, device=None):
         super().__init__()
         self.logger = logger
         self.device = (
@@ -36,12 +34,12 @@ class ClassicalSolver(nn.Module):
         self.scheduler = None
         self.network = self.config["network"]
         # self.layers = nn.ModuleList().to(self.device)
-        if activation == "bspline":
-            self.model = KAN(self.network, device=self.device)
-        elif activation == "tanh":
-            self.model = PINNKAN(self.network, device=self.device)
+        if self.config["activation"] == "bspline":
+            self.model = BsplineModel(self.network, device=self.device)
+        elif self.config["activation"] == "tanh":
+            self.model = TanhModel(self.network, device=self.device)
         else:
-            print(f"Unknown activation: {activation}")
+            print(f"Unknown activation: {self.config['activation']}")
             exit()
         self.model.to(self.device)
         if self.config.get("weighting") == "RBA":

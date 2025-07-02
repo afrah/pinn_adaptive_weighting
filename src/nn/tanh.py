@@ -11,7 +11,7 @@ def xavier_initialization(layer):
             init.zeros_(layer.bias)
 
 
-class PINNKAN(nn.Module):
+class TanhModel(nn.Module):
     def __init__(self, network, device):
         super().__init__()
         self.device = device

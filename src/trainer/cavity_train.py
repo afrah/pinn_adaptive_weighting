@@ -19,59 +19,59 @@ def get_random_minibatch(dataset_length, batch_size):
     return batch_indices
 
 
-def compute_losses(model):
+def compute_losses(solver):
     batch_indices = get_random_minibatch(
-        model.data[0]["txy_domain"].shape[0], model.batch_size
+        solver.data[0]["txy_domain"].shape[0], solver.batch_size
     )
-    txy_domain = model.data[0]["txy_domain"][batch_indices, :]
+    txy_domain = solver.data[0]["txy_domain"][batch_indices, :]
 
     batch_indices = get_random_minibatch(
-        model.data[0]["txy_sensors"].shape[0], model.batch_size
+        solver.data[0]["txy_sensors"].shape[0], solver.batch_size
     )
-    txy_sensors = model.data[0]["txy_sensors"][batch_indices, :]
-    uvp_sensors = model.data[1]["uvp_sensors"][batch_indices, :]
+    txy_sensors = solver.data[0]["txy_sensors"][batch_indices, :]
+    uvp_sensors = solver.data[1]["uvp_sensors"][batch_indices, :]
 
     batch_indices = get_random_minibatch(
-        model.data[0]["txy_left"].shape[0], model.batch_size
+        solver.data[0]["txy_left"].shape[0], solver.batch_size
     )
-    txy_left = model.data[0]["txy_left"][batch_indices, :]
-    uvp_left = model.data[1]["uvp_left"][batch_indices, :]
+    txy_left = solver.data[0]["txy_left"][batch_indices, :]
+    uvp_left = solver.data[1]["uvp_left"][batch_indices, :]
 
     batch_indices = get_random_minibatch(
-        model.data[0]["txy_right"].shape[0], model.batch_size
+        solver.data[0]["txy_right"].shape[0], solver.batch_size
     )
-    txy_right = model.data[0]["txy_right"][batch_indices, :]
-    uvp_right = model.data[1]["uvp_right"][batch_indices, :]
+    txy_right = solver.data[0]["txy_right"][batch_indices, :]
+    uvp_right = solver.data[1]["uvp_right"][batch_indices, :]
 
     batch_indices = get_random_minibatch(
-        model.data[0]["txy_bottom"].shape[0], model.batch_size
+        solver.data[0]["txy_bottom"].shape[0], solver.batch_size
     )
-    txy_bottom = model.data[0]["txy_bottom"][batch_indices, :]
-    uvp_bottom = model.data[1]["uvp_bottom"][batch_indices, :]
+    txy_bottom = solver.data[0]["txy_bottom"][batch_indices, :]
+    uvp_bottom = solver.data[1]["uvp_bottom"][batch_indices, :]
 
     batch_indices = get_random_minibatch(
-        model.data[0]["txy_up"].shape[0], model.batch_size
+        solver.data[0]["txy_up"].shape[0], solver.batch_size
     )
-    txy_up = model.data[0]["txy_up"][batch_indices, :]
-    uvp_up = model.data[1]["uvp_up"][batch_indices, :]
+    txy_up = solver.data[0]["txy_up"][batch_indices, :]
+    uvp_up = solver.data[1]["uvp_up"][batch_indices, :]
 
     batch_indices = get_random_minibatch(
-        model.data[0]["txy_initial"].shape[0], model.batch_size
+        solver.data[0]["txy_initial"].shape[0], solver.batch_size
     )
-    txy_initial = model.data[0]["txy_initial"][batch_indices, :]
-    uvp_initial = model.data[1]["uvp_initial"][batch_indices, :]
+    txy_initial = solver.data[0]["txy_initial"][batch_indices, :]
+    uvp_initial = solver.data[1]["uvp_initial"][batch_indices, :]
 
     t_r, x_r, y_r = txy_domain[:, 0:1], txy_domain[:, 1:2], txy_domain[:, 2:3]
 
-    [continuity, f_u, f_v] = navier_stokes_2D_operator(model, t_r, x_r, y_r)
-    pred_left = model.forward(txy_left)
-    pred_right = model.forward(txy_right)
-    pred_bottom = model.forward(txy_bottom)
-    pred_up = model.forward(txy_up)
-    pred_initial = model.forward(txy_initial)
-    pred_sensors = model.forward(txy_sensors)
+    [continuity, f_u, f_v] = navier_stokes_2D_operator(solver.model, t_r, x_r, y_r)
+    pred_left = solver.model.forward(txy_left)
+    pred_right = solver.model.forward(txy_right)
+    pred_bottom = solver.model.forward(txy_bottom)
+    pred_up = solver.model.forward(txy_up)
+    pred_initial = solver.model.forward(txy_initial)
+    pred_sensors = solver.model.forward(txy_sensors)
 
-    if model.config["weighting"] in [
+    if solver.config["weighting"] in [
         "RBA",
         "SA",
         "SAGrad_norm",
@@ -99,26 +99,26 @@ def compute_losses(model):
         )
     else:  ## mean summation
         lphy = torch.mean(continuity**2 + f_u**2 + f_v**2)
-        lleft = model.loss_fn(pred_left[:, 0], uvp_left[:, 0]) + model.loss_fn(
+        lleft = solver.loss_fn(pred_left[:, 0], uvp_left[:, 0]) + solver.loss_fn(
             pred_left[:, 1], uvp_left[:, 1]
         )
-        lright = model.loss_fn(pred_right[:, 0], uvp_right[:, 0]) + model.loss_fn(
+        lright = solver.loss_fn(pred_right[:, 0], uvp_right[:, 0]) + solver.loss_fn(
             pred_right[:, 1], uvp_right[:, 1]
         )
-        lbottom = (model.loss_fn(pred_bottom[:, 0], uvp_bottom[:, 0])) + (
-            model.loss_fn(pred_bottom[:, 1], uvp_bottom[:, 1])
+        lbottom = (solver.loss_fn(pred_bottom[:, 0], uvp_bottom[:, 0])) + (
+            solver.loss_fn(pred_bottom[:, 1], uvp_bottom[:, 1])
         )
-        lup = (model.loss_fn(pred_up[:, 0], uvp_up[:, 0])) + (
-            model.loss_fn(pred_up[:, 1], uvp_up[:, 1])
+        lup = (solver.loss_fn(pred_up[:, 0], uvp_up[:, 0])) + (
+            solver.loss_fn(pred_up[:, 1], uvp_up[:, 1])
         )
-        linitial = model.loss_fn(pred_initial[:, 0], uvp_initial[:, 0]) + model.loss_fn(
-            pred_initial[:, 1], uvp_initial[:, 1]
-        )
+        linitial = solver.loss_fn(
+            pred_initial[:, 0], uvp_initial[:, 0]
+        ) + solver.loss_fn(pred_initial[:, 1], uvp_initial[:, 1])
 
         lsensors = (
-            model.loss_fn(pred_sensors[:, 0], uvp_sensors[:, 0])
-            + model.loss_fn(pred_sensors[:, 1], uvp_sensors[:, 1])
-            + model.loss_fn(pred_sensors[:, 2], uvp_sensors[:, 2])
+            solver.loss_fn(pred_sensors[:, 0], uvp_sensors[:, 0])
+            + solver.loss_fn(pred_sensors[:, 1], uvp_sensors[:, 1])
+            + solver.loss_fn(pred_sensors[:, 2], uvp_sensors[:, 2])
         )
 
     return {
@@ -132,42 +132,42 @@ def compute_losses(model):
     }
 
 
-def train(model):
-    for epoch in range(model.epochs + 1):
+def train(solver):
+    for epoch in range(solver.epochs + 1):
         time_start = time.time()
-        model.optimizer.zero_grad()
+        solver.optimizer.zero_grad()
 
-        bclosses = compute_losses(model)
+        bclosses = compute_losses(solver)
         bclosses_print = {
             key: value.detach().clone() for key, value in bclosses.items()
         }
-        if model.config.get("weighting") == "RBA":
-            model.weights = update_weight_RBA(
-                bclosses, model.weights, model.ETA, model.GAMMA
+        if solver.config.get("weighting") == "RBA":
+            solver.weights = update_weight_RBA(
+                bclosses, solver.weights, solver.ETA, solver.GAMMA
             )
-            for key in model.weights.keys():
-                if model.weights[key].min() < 0:
+            for key in solver.weights.keys():
+                if solver.weights[key].min() < 0:
                     print(
-                        f"negative value detetected.\nResiduals for {key}: min={model.weights[key].min()}, max={model.weights[key].max()}"
+                        f"negative value detetected.\nResiduals for {key}: min={solver.weights[key].min()}, max={solver.weights[key].max()}"
                     )
                     sys.exit(1)
 
             weighted_losses = []
             for key, residuals in bclosses.items():
                 weighted_loss = torch.mean(
-                    (model.weights[key] * torch.sqrt(residuals)) ** 2
+                    (solver.weights[key] * torch.sqrt(residuals)) ** 2
                 )
                 weighted_losses.append(weighted_loss)
 
             loss = sum(weighted_losses)
 
-        elif model.config.get("weighting") == "SA":
+        elif solver.config.get("weighting") == "SA":
             component_losses = []
             for key, residuals in bclosses.items():
-                if key in model.weights:
-                    weights = model.weights[key]
+                if key in solver.weights:
+                    weights = solver.weights[key]
                     mask_values = mask_function(
-                        weights, model.mask_type, model.mask_power
+                        weights, solver.mask_type, solver.mask_power
                     )
                     if mask_values.min() < 0:
                         print(
@@ -180,55 +180,55 @@ def train(model):
 
             loss = sum(component_losses)
 
-        elif model.config.get("weighting") == "LRA":
-            if epoch % model.config.get("update_weight_every") == 0:
-                model.weights = update_weights_LRA(
-                    model, bclosses, model.alpha, model.weights
+        elif solver.config.get("weighting") == "LRA":
+            if epoch % solver.config.get("update_weight_every") == 0:
+                solver.weights = update_weights_LRA(
+                    solver, bclosses, solver.alpha, solver.weights
                 )
 
             loss = sum(
-                model.weights[key] * bclosses[key] for key in model.weights.keys()
+                solver.weights[key] * bclosses[key] for key in solver.weights.keys()
             )
 
-        elif model.config.get("weighting") == "Grad_norm":
+        elif solver.config.get("weighting") == "Grad_norm":
             if epoch == 0:
-                model.initial_losses = {
+                solver.initial_losses = {
                     k: v.detach().clone() for k, v in bclosses.items()
                 }
 
-            if epoch % model.config.get("update_weight_every") == 0:
+            if epoch % solver.config.get("update_weight_every") == 0:
                 update_weights_grad_norm(
-                    model,
+                    solver,
                     bclosses,
-                    model.gradnorm_alpha,
-                    model.weights,
-                    model.initial_losses,
+                    solver.gradnorm_alpha,
+                    solver.weights,
+                    solver.initial_losses,
                 )
 
             # Compute weighted loss
             loss = sum(
-                model.weights[key] * bclosses[key] for key in model.weights.keys()
+                solver.weights[key] * bclosses[key] for key in solver.weights.keys()
             )
-        elif model.config.get("weighting") == "SAGrad_norm":
+        elif solver.config.get("weighting") == "SAGrad_norm":
             if epoch == 0:
-                model.initial_losses = {
+                solver.initial_losses = {
                     k: v.detach().clone() for k, v in bclosses.items()
                 }
 
-            if epoch % model.config.get("update_weight_every") == 0:
-                model.weights = update_weights_unified_sa_gradnorm(
-                    model,
+            if epoch % solver.config.get("update_weight_every") == 0:
+                solver.weights = update_weights_unified_sa_gradnorm(
+                    solver,
                     bclosses,
-                    model.gradnorm_alpha,
-                    model.weights,
-                    model.initial_losses,
+                    solver.gradnorm_alpha,
+                    solver.weights,
+                    solver.initial_losses,
                 )
             component_losses = []
             for key, residuals in bclosses.items():
-                if key in model.weights:
-                    weights = model.weights[key]
+                if key in solver.weights:
+                    weights = solver.weights[key]
                     mask_values = mask_function(
-                        weights, model.mask_type, model.mask_power
+                        weights, solver.mask_type, solver.mask_power
                     )
                     if mask_values.min() < 0:
                         print(
@@ -254,48 +254,48 @@ def train(model):
 
             loss = sum(factor * bclosses[key] for key, factor in loss_factors.items())
 
-        if model.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
+        if solver.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
             mean_loss = {
                 key: torch.mean(residuals) for key, residuals in bclosses_print.items()
             }
-            model.update_epoch_loss(mean_loss)
+            solver.update_epoch_loss(mean_loss)
         else:
-            model.update_epoch_loss(bclosses_print)
+            solver.update_epoch_loss(bclosses_print)
 
         loss.backward()
-        model.optimizer.step()
-        if model.config.get("weighting") in ["SA", "Grad_norm", "SAGrad_norm"]:
-            model.scheduler.step(loss)
-        else:
-            model.scheduler.step()
+        solver.optimizer.step()
+        # if solver.config.get("weighting") in ["SA", "Grad_norm", "SAGrad_norm"]:
+        #     solver.scheduler.step(loss)
+        # else:
+        #     solver.scheduler.step()
 
-        if model.config.get("weighting") == "SA":
+        if solver.config.get("weighting") == "SA":
             with torch.no_grad():
-                model.weights = update_sa_weights(
+                solver.weights = update_sa_weights(
                     bclosses,
-                    model.weights,
-                    model.mask_type,
-                    model.mask_power,
-                    model.sa_lr,
+                    solver.weights,
+                    solver.mask_type,
+                    solver.mask_power,
+                    solver.sa_lr,
                 )
 
         time_end = time.time()
         time_taken = time_end - time_start
 
-        if epoch % model.config.get("print_every") == 0:
-            if model.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
-                for key in model.weights.keys():
-                    avg_weight = torch.mean(model.weights[key]).item()
+        if epoch % solver.config.get("print_every") == 0:
+            if solver.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
+                for key in solver.weights.keys():
+                    avg_weight = torch.mean(solver.weights[key]).item()
                     print(
-                        f"average {model.config.get('weighting')} weight {key}: {avg_weight:.2e}"
+                        f"average {solver.config.get('weighting')} weight {key}: {avg_weight:.2e}"
                     )
 
-            elif model.config.get("weighting") in ["LRA", "Grad_norm"]:
-                for key, value in model.weights.items():
+            elif solver.config.get("weighting") in ["LRA", "Grad_norm"]:
+                for key, value in solver.weights.items():
                     weight_val = value.item()
                     print(
-                        f"{model.config.get('weighting')} weight {key}: {weight_val:.2e}"
+                        f"{solver.config.get('weighting')} weight {key}: {weight_val:.2e}"
                     )
 
-            print_losses(model, epoch, time_taken)
-            model.save_state(epoch)
+            print_losses(solver, epoch, time_taken)
+            solver.save_state(epoch)

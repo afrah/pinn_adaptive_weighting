@@ -7,7 +7,7 @@ import pandas as pd
 import torch
 
 from src.data.poiseuille_dataset import PoiseuilleDatasetFromFile
-from src.trainer.base_trainer import ClassicalSolver
+from src.trainer.base_trainer import PINNSolver
 from src.trainer import poiseulli_train
 from src.utils.contour_plot import ContourPlotter
 from src.utils.error_metrics import lp_error
@@ -33,17 +33,17 @@ config = {
     "update_weight_every": 1,
     "log_path": "./checkpoints/poiseuille",
     "network": network,
-    "activation": "tanh",  # options: tanh , bspline
+    "activation": "bspline",  # options: tanh , bspline
     "device": DEVICE,
     "loss_list": [
-        # "phy",
+        "phy",
         "inlet",
         # "outlet",
         # "wall",
         "initial",
         "sensors",
     ],
-    "weighting": "SA",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
+    "weighting": "Grad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
 }
 
 log_path = config["log_path"]
@@ -56,9 +56,7 @@ obj = PoiseuilleDatasetFromFile(data_file, DEVICE)
 train_dataloader = obj.__getitem__()
 
 # Initialize model
-solver = ClassicalSolver(
-    logger, config, data=train_dataloader, activation=config["activation"]
-).to(DEVICE)
+solver = PINNSolver(logger, config, data=train_dataloader).to(DEVICE)
 
 
 solver.optimizer = torch.optim.Adam(

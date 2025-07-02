@@ -12,10 +12,17 @@ ERROR_MAP = orange_cmap2
 
 
 class ContourPlotter:
-    def __init__(self, fontsize: int = 7, labelsize: int = 7, axes_pad: float = 0.5):
+    def __init__(
+        self,
+        fontsize: int = 7,
+        labelsize: int = 7,
+        axes_pad: Tuple[float, float] = (0.8, 0.4),  # (horizontal_pad, vertical_pad)
+        cbar_pad: float = 0.02,  # padding between cbar and axis
+    ):
         self.fontsize = fontsize
         self.labelsize = labelsize
         self.axes_pad = axes_pad
+        self.cbar_pad = cbar_pad
 
     def draw_contourf_regular_2D(
         self,
@@ -71,19 +78,34 @@ class ContourPlotter:
         ticks: int,
     ) -> None:
         fig = plt.figure()
+
         grid = ImageGrid(
             fig,
             111,
             direction="row",
             nrows_ncols=nrows_ncols,
             label_mode="1",
-            axes_pad=self.axes_pad,
+            axes_pad=self.axes_pad,  # adjust vertical spacing  # (horizontal_pad, vertical_pad)
             share_all=False,
             cbar_mode="each",
             cbar_location="right",
             cbar_size="5%",
-            cbar_pad=0.02,
+            cbar_pad=self.cbar_pad,
         )
+
+        # grid = ImageGrid(
+        #     fig,
+        #     111,
+        #     direction="row",
+        #     nrows_ncols=nrows_ncols,
+        #     label_mode="1",
+        #     axes_pad=self.axes_pad,
+        #     share_all=False,
+        #     cbar_mode="each",
+        #     cbar_location="right",
+        #     cbar_size="5%",
+        #     cbar_pad=0.02,
+        # )
 
         n_rows, n_cols = nrows_ncols
         plots_per_row = n_cols
@@ -123,7 +145,8 @@ class ContourPlotter:
 
             # Create parameters for each plot in current row
             for i, (d, title) in enumerate(zip(row_data, row_titles)):
-                if "error" in title.lower():
+                # the every third plot is error
+                if i % 3 == 2:
                     cmap = ERROR_MAP
                     vmin, vmax = error_min, error_max
                     # print("error title", title)
@@ -182,7 +205,7 @@ class ContourPlotter:
                     [f"{y:.1f}" for y in np.linspace(Y.min(), Y.max(), 4)]
                 )
                 ax.set_xlabel(r"$x_1$→", fontsize=self.fontsize)
-                ax.set_ylabel(r"$x_2$→", fontsize=self.fontsize)
+                ax.set_ylabel(r"$x_2/c$→", fontsize=self.fontsize)
                 ax.tick_params(axis="both", which="major", labelsize=self.labelsize)
             else:
                 ax.set_xticks([])
@@ -197,15 +220,17 @@ class ContourPlotter:
         img_width: int,
         img_height: int,
     ) -> None:
-        fig.set_size_inches(img_width, img_height, True)
+        print("img_width", img_width, "img_height", img_height)
+        fig.set_size_inches(w=img_width, h=img_height)
         plt.subplots_adjust(
             left=0.05,
             right=0.95,
-            bottom=0.15,
-            top=0.92,
-            wspace=0.5,
+            bottom=0,
+            top=0.12,
+            wspace=0.0,
+            hspace=0.05,  # smaller value = less vertical spacing
         )
-        plt.tight_layout()
+        # plt.tight_layout(pad=0.0)
         plt.savefig(
             path, dpi=300, bbox_inches="tight", facecolor="white", edgecolor="none"
         )

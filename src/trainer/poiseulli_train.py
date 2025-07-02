@@ -4,7 +4,6 @@ import time
 import sys
 from src.nn.pde import navier_stokes_2D_operator
 from src.utils.printing import print_losses
-from src.utils.max_eigenvlaue_of_hessian import power_iteration
 
 from src.utils.adaptive_weighting import update_weight_RBA
 from src.utils.adaptive_weighting import mask_function
@@ -101,15 +100,15 @@ def compute_losses(solver):
     batch_indices = get_random_minibatch(
         solver.data[0]["txy_outlet"].shape[0], solver.batch_size
     )
-    txy_outlet = solver.data[0]["txy_outlet"][batch_indices, :]
-    uvp_outlet = solver.data[1]["uvp_outlet"][batch_indices, :]
+    # txy_outlet = solver.data[0]["txy_outlet"][batch_indices, :]
+    # uvp_outlet = solver.data[1]["uvp_outlet"][batch_indices, :]
 
     # Wall boundary conditions (channel walls)
     batch_indices = get_random_minibatch(
         solver.data[0]["txy_wall"].shape[0], solver.batch_size
     )
-    txy_wall = solver.data[0]["txy_wall"][batch_indices, :]
-    uvp_wall = solver.data[1]["uvp_wall"][batch_indices, :]
+    # txy_wall = solver.data[0]["txy_wall"][batch_indices, :]
+    # uvp_wall = solver.data[1]["uvp_wall"][batch_indices, :]
 
     # Initial conditions
     batch_indices = get_random_minibatch(
@@ -129,32 +128,32 @@ def compute_losses(solver):
     x_inlet.requires_grad = True
     y_inlet.requires_grad = True
 
-    t_outlet, x_outlet, y_outlet = (
-        txy_outlet[:, 0:1],
-        txy_outlet[:, 1:2],
-        txy_outlet[:, 2:3],
-    )
-    t_outlet.requires_grad = True
-    x_outlet.requires_grad = True
-    y_outlet.requires_grad = True
+    # t_outlet, x_outlet, y_outlet = (
+    #     txy_outlet[:, 0:1],
+    #     txy_outlet[:, 1:2],
+    #     txy_outlet[:, 2:3],
+    # )
+    # t_outlet.requires_grad = True
+    # x_outlet.requires_grad = True
+    # y_outlet.requires_grad = True
 
-    t_wall, x_wall, y_wall = txy_wall[:, 0:1], txy_wall[:, 1:2], txy_wall[:, 2:3]
-    t_wall.requires_grad = True
-    x_wall.requires_grad = True
-    y_wall.requires_grad = True
+    # t_wall, x_wall, y_wall = txy_wall[:, 0:1], txy_wall[:, 1:2], txy_wall[:, 2:3]
+    # t_wall.requires_grad = True
+    # x_wall.requires_grad = True
+    # y_wall.requires_grad = True
 
     pred_inlet = solver.model.forward(torch.concatenate((t_inlet, x_inlet, y_inlet), 1))
     p_inlet = pred_inlet[:, 2:3]
     p_x_inlet = compute_grad(p_inlet, x_inlet)
-    pred_outlet = solver.model.forward(
-        torch.concatenate((t_outlet, x_outlet, y_outlet), 1)
-    )
-    u_outlet, v_outlet = pred_outlet[:, 0:1], pred_outlet[:, 1:2]
-    u_x_outlet = compute_grad(u_outlet, x_outlet)
-    v_x_outlet = compute_grad(v_outlet, x_outlet)
+    # pred_outlet = solver.model.forward(
+    #     torch.concatenate((t_outlet, x_outlet, y_outlet), 1)
+    # )
+    # u_outlet, v_outlet = pred_outlet[:, 0:1], pred_outlet[:, 1:2]
+    # u_x_outlet = compute_grad(u_outlet, x_outlet)
+    # v_x_outlet = compute_grad(v_outlet, x_outlet)
 
-    pred_wall = solver.model.forward(torch.concatenate((t_wall, x_wall, y_wall), 1))
-    p_y_wall = compute_grad(pred_wall[:, 2:3], y_wall)
+    # pred_wall = solver.model.forward(torch.concatenate((t_wall, x_wall, y_wall), 1))
+    # p_y_wall = compute_grad(pred_wall[:, 2:3], y_wall)
 
     pred_initial = solver.model.forward(txy_initial)
     pred_sensors = solver.model.forward(txy_sensors)
@@ -165,27 +164,28 @@ def compute_losses(solver):
         "SAGrad_norm",
     ]:  # point-wise summation
         # Physics loss (PDE residuals)
-        lphy = continuity**2 + f_u**2 + f_v**2
+        # lphy = continuity**2 + f_u**2 + f_v**2
 
         linlet = (  # at the inlet, u is non-zero, v is zero
-            # (pred_inlet[:, 0] - uvp_inlet[:, 0]) ** 2
+            ((pred_inlet[:, 0] - uvp_inlet[:, 0]) ** 2)
             # + (1.0 * (pred_inlet[:, 1]) ** 2)
-            ((pred_inlet[:, 2] - uvp_inlet[:, 2]) ** 2) + (p_x_inlet**2)
+            + ((pred_inlet[:, 2] - uvp_inlet[:, 2]) ** 2)
+            + (p_x_inlet**2)
         )
 
-        loutlet = (  # at the pressure, p is zero, v is zero
-            (pred_outlet[:, 0] - uvp_outlet[:, 0]) ** 2
-            + (1.0 * (pred_outlet[:, 1]) ** 2)
-            # + (1.0 * (pred_outlet[:, 2]) ** 2)
-            + (u_x_outlet**2)
-            + (v_x_outlet**2)
-        )
+        # loutlet = (  # at the pressure, p is zero, v is zero
+        #     (pred_outlet[:, 0] - uvp_outlet[:, 0]) ** 2
+        #     + (1.0 * (pred_outlet[:, 1]) ** 2)
+        #     # + (1.0 * (pred_outlet[:, 2]) ** 2)
+        #     + (u_x_outlet**2)
+        #     + (v_x_outlet**2)
+        # )
 
-        lwall = (  ##on the wall, u and v are zero
-            # (pred_wall[:, 0] - uvp_wall[:, 0]) ** 2
-            # + (1.0 * (pred_wall[:, 1]) ** 2)
-            (1.0 * (pred_wall[:, 2] - uvp_wall[:, 2]) ** 2) + (p_y_wall**2)
-        )
+        # lwall = (  ##on the wall, u and v are zero
+        #     # (pred_wall[:, 0] - uvp_wall[:, 0]) ** 2
+        #     # + (1.0 * (pred_wall[:, 1]) ** 2)
+        #     (1.0 * (pred_wall[:, 2] - uvp_wall[:, 2]) ** 2) + (p_y_wall**2)
+        # )
 
         linitial = (
             (pred_initial[:, 0] - uvp_initial[:, 0]) ** 2
@@ -193,14 +193,10 @@ def compute_losses(solver):
             + (pred_initial[:, 2]) ** 2
         )
 
-        zero_penalty_sensors = safe_zero_penalty(
-            solver.config["weighting"], pred_sensors[:, 1], uvp_sensors[:, 1], v_scale
-        )
         lsensors = (
             (pred_sensors[:, 0] - uvp_sensors[:, 0]) ** 2
             + 1.0 * ((pred_sensors[:, 1] - uvp_sensors[:, 1]) ** 2)
             + (pred_sensors[:, 2] - uvp_sensors[:, 2]) ** 2
-            + zero_penalty_sensors
         )
 
     else:  # mean summation
@@ -214,31 +210,27 @@ def compute_losses(solver):
             + solver.loss_fn(p_x_inlet, torch.zeros_like(p_x_inlet))
         )
 
-        loutlet = (
-            solver.loss_fn(pred_outlet[:, 0], uvp_outlet[:, 0])
-            + solver.loss_fn(
-                1.0 * pred_outlet[:, 1], torch.zeros_like(pred_outlet[:, 1])
-            )
-            # + solver.loss_fn(pred_outlet[:, 2], torch.zeros_like(pred_outlet[:, 2]))
-            + solver.loss_fn(u_x_outlet, torch.zeros_like(u_x_outlet))
-            + solver.loss_fn(v_x_outlet, torch.zeros_like(v_x_outlet))
-        )
+        # loutlet = (
+        #     solver.loss_fn(pred_outlet[:, 0], uvp_outlet[:, 0])
+        #     + solver.loss_fn(
+        #         1.0 * pred_outlet[:, 1], torch.zeros_like(pred_outlet[:, 1])
+        #     )
+        #     # + solver.loss_fn(pred_outlet[:, 2], torch.zeros_like(pred_outlet[:, 2]))
+        #     + solver.loss_fn(u_x_outlet, torch.zeros_like(u_x_outlet))
+        #     + solver.loss_fn(v_x_outlet, torch.zeros_like(v_x_outlet))
+        # )
 
-        lwall = (
-            # (solver.loss_fn(pred_wall[:, 0], uvp_wall[:, 0]))
-            # + (1.0 * solver.loss_fn(pred_wall[:, 1], torch.zeros_like(pred_wall[:, 1])))
-            (solver.loss_fn(pred_wall[:, 2], uvp_wall[:, 2]))
-            + (solver.loss_fn(p_y_wall, torch.zeros_like(p_y_wall)))
-        )
+        # lwall = (
+        #     # (solver.loss_fn(pred_wall[:, 0], uvp_wall[:, 0]))
+        #     # + (1.0 * solver.loss_fn(pred_wall[:, 1], torch.zeros_like(pred_wall[:, 1])))
+        #     (solver.loss_fn(pred_wall[:, 2], uvp_wall[:, 2]))
+        #     + (solver.loss_fn(p_y_wall, torch.zeros_like(p_y_wall)))
+        # )
 
         linitial = (
             solver.loss_fn(pred_initial[:, 0], uvp_initial[:, 0])
             + solver.loss_fn(pred_initial[:, 1], torch.zeros_like(pred_initial[:, 1]))
             + solver.loss_fn(pred_initial[:, 2], torch.zeros_like(pred_initial[:, 2]))
-        )
-
-        zero_penalty_sensors = safe_zero_penalty(
-            solver.config["weighting"], pred_sensors[:, 1], uvp_sensors[:, 1], v_scale
         )
 
         lsensors = (
@@ -250,8 +242,8 @@ def compute_losses(solver):
     return {
         "phy": lphy,
         "inlet": linlet,
-        "outlet": loutlet,
-        "wall": lwall,
+        # "outlet": loutlet,
+        # "wall": lwall,
         "initial": linitial,
         "sensors": lsensors,
     }
@@ -265,21 +257,17 @@ def train(solver):
         time_start = time.time()
         solver.optimizer.zero_grad()
 
-        # Compute losses for all boundary conditions and physics
         bclosses = compute_losses(solver)
 
-        # Create detached copy for printing (preserves computation graph)
         bclosses_print = {
             key: value.detach().clone() for key, value in bclosses.items()
         }
 
-        # Apply different weighting schemes
         if solver.config.get("weighting") == "RBA":
             solver.weights = update_weight_RBA(
                 bclosses, solver.weights, solver.ETA, solver.GAMMA
             )
 
-            # Check for negative weights (should not happen in RBA)
             for key in solver.weights.keys():
                 if solver.weights[key].min() < 0:
                     print(
@@ -287,7 +275,6 @@ def train(solver):
                     )
                     sys.exit(1)
 
-            # Compute RBA weighted loss
             weighted_losses = []
             for key, residuals in bclosses.items():
                 weighted_loss = torch.mean(
@@ -298,29 +285,25 @@ def train(solver):
             loss = sum(weighted_losses)
 
         elif solver.config.get("weighting") == "SA":
-            # Self-Adaptive weighting
             component_losses = []
             for key, weights in solver.weights.items():
-                if key in solver.weights:
-                    mask_values = mask_function(
-                        weights, solver.mask_type, solver.mask_power
+                mask_values = mask_function(
+                    weights, solver.mask_type, solver.mask_power
+                )
+
+                if mask_values.min() < 0:
+                    print(
+                        f"negative mask value detected.\nMask for {key}: min={mask_values.min()}, max={mask_values.max()}"
                     )
+                    sys.exit(1)
 
-                    # Check mask values are valid
-                    if mask_values.min() < 0:
-                        print(
-                            f"negative mask value detected.\nMask for {key}: min={mask_values.min()}, max={mask_values.max()}"
-                        )
-                        sys.exit(1)
-
-                    # Compute weighted loss: (1/2) * Σ m(λ_i) * |residual_i|²
-                    masked_residuals = mask_values * bclosses[key]
-                    component_losses.append(0.5 * torch.mean(masked_residuals))
+                # Compute weighted loss: (1/2) * Σ m(λ_i) * |residual_i|²
+                masked_residuals = mask_values * bclosses[key]
+                component_losses.append(0.5 * torch.mean(masked_residuals))
 
             loss = sum(component_losses)
 
         elif solver.config.get("weighting") == "LRA":
-            # Learning Rate Annealing
             if epoch % solver.config.get("update_weight_every") == 0:
                 solver.weights = update_weights_LRA(
                     solver, bclosses, solver.alpha, solver.weights
@@ -331,7 +314,6 @@ def train(solver):
             )
 
         elif solver.config.get("weighting") == "Grad_norm":
-            # Gradient Normalization
             if epoch == 0:
                 solver.initial_losses = {
                     k: v.detach().clone() for k, v in bclosses.items()
@@ -346,13 +328,11 @@ def train(solver):
                     solver.initial_losses,
                 )
 
-            # Compute weighted loss
             loss = sum(
                 solver.weights[key] * bclosses[key] for key in solver.weights.keys()
             )
 
         elif solver.config.get("weighting") == "SAGrad_norm":
-            # Self-Adaptive + Gradient Normalization
             if epoch == 0:
                 solver.initial_losses = {
                     k: v.detach().clone() for k, v in bclosses.items()
@@ -374,30 +354,29 @@ def train(solver):
                     weights, solver.mask_type, solver.mask_power
                 )
 
-                    if mask_values.min() < 0:
-                        print(
-                            f"negative mask value detected.\nMask for {key}: min={mask_values.min()}, max={mask_values.max()}"
-                        )
-                        sys.exit(1)
+                if mask_values.min() < 0:
+                    print(
+                        f"negative mask value detected.\nMask for {key}: min={mask_values.min()}, max={mask_values.max()}"
+                    )
+                    sys.exit(1)
 
-                    # Compute weighted loss: (1/2) * Σ m(λ_i) * |residual_i|²
-                    masked_residuals = mask_values * bclosses[key]
-                    component_losses.append(0.5 * torch.mean(masked_residuals))
+                # Compute weighted loss: (1/2) * Σ m(λ_i) * |residual_i|²
+                masked_residuals = mask_values * bclosses[key]
+                component_losses.append(0.5 * torch.mean(masked_residuals))
 
             loss = sum(component_losses)
 
         else:
-            # Fixed weighting scheme for Poiseuille flow
             loss_factors = {
-                "phy": 0.0,  # Physics loss weight
-                "inlet": 4.0,  # Inlet boundary weight
-                "outlet": 0.0,  # Outlet boundary weight
-                "wall": 0.0,  # Wall boundary weight
-                "initial": 4.0,  # Initial condition weight
-                "sensors": 4.0,  # Sensor measurement weight
+                "phy": 0.0,
+                "inlet": 4.0,
+                "outlet": 0.0,
+                "wall": 0.0,
+                "initial": 4.0,
+                "sensors": 4.0,
             }
 
-            loss = sum(factor * bclosses[key] for key, factor in loss_factors.items())
+            loss = sum(loss_factors[key] * bclosses[key] for key in bclosses.keys())
 
         if solver.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
             mean_loss = {

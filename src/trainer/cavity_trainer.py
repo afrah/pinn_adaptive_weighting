@@ -7,7 +7,7 @@ import pandas as pd
 import torch
 
 from src.data.cavity_dataset import CavityDatasetFromFile
-from src.trainer.base_trainer import ClassicalSolver
+from src.trainer.base_trainer import PINNSolver
 from src.trainer import cavity_train
 from src.utils.contour_plot import ContourPlotter
 from src.utils.error_metrics import lp_error
@@ -16,7 +16,7 @@ from src.utils.plot_loss import plot_loss_history_dict
 
 output_dim = 3
 input_dim = 3
-hidden_dim = 350
+hidden_dim = 50
 network = [input_dim, hidden_dim, hidden_dim, hidden_dim, output_dim]
 
 
@@ -31,10 +31,10 @@ config = {
     "update_weight_every": 1,
     "log_path": "./checkpoints/cavity",
     "network": network,
-    "activation": "tanh",
+    "activation": "bspline",  # options: tanh , bspline
     "device": DEVICE,
     "loss_list": ["phy", "left", "right", "bottom", "up", "initial", "sensors"],
-    "weighting": "SAGrad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
+    "weighting": "Grad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
 }
 
 
@@ -48,25 +48,44 @@ obj = CavityDatasetFromFile(data_file, DEVICE)
 train_dataloader = obj.__getitem__()
 
 
-model = ClassicalSolver(logger, config, data=train_dataloader).to(DEVICE)
-model.logger.print("The settings used:")
+solver = PINNSolver(logger, config, data=train_dataloader).to(DEVICE)
+
+
+solver.optimizer = torch.optim.Adam(
+    filter(lambda p: p.requires_grad, solver.parameters()),
+    lr=solver.config["lr"],
+)
+# if model.config.get("weighting") in [
+#     "Grad_norm",
+#     "SAGrad_norm",
+# ]:
+#     model.scheduler = torch.optim.lr_scheduler.StepLR(
+#         model.optimizer, step_size=10000, gamma=0.9
+#     )
+# else:
+solver.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+    solver.optimizer, mode="min", factor=1.0e-6, patience=10000, verbose=True
+)
+
+
+solver.logger.print("The settings used:")
 for key, value in config.items():
-    model.logger.print(f"{key} : {value}")
+    solver.logger.print(f"{key} : {value}")
 
-model.logger.print(f"device: {model.device}")
+solver.logger.print(f"device: {solver.device}")
 
-total_params = sum(p.numel() for p in model.parameters())
-model.logger.print(f"Total number of parameters: {total_params}")
+total_params = sum(p.numel() for p in solver.parameters())
+solver.logger.print(f"Total number of parameters: {total_params}")
 
-cavity_train.train(model)
+cavity_train.train(solver)
 
-model.save_state(config["epochs"])
+solver.save_state(config["epochs"])
 
 
-model.logger.print("Training completed successfuly!")
-model.logger.print("The settings used:")
+solver.logger.print("Training completed successfuly!")
+solver.logger.print("The settings used:")
 for key, value in config.items():
-    model.logger.print(f"{key} : {value}")
+    solver.logger.print(f"{key} : {value}")
 ###
 
 skip = 1
@@ -94,9 +113,9 @@ new_shape = domain[:, 0:1].reshape(tstep, xstep, ystep)[:, ::skip, ::skip].shape
 
 test_torch_data = torch.tensor(
     np.concatenate([time_, xfa, yfa], axis=1), dtype=torch.float32
-).to(model.device)
+).to(solver.device)
 with torch.no_grad():
-    predictions = model.forward(test_torch_data)
+    predictions = solver.model.forward(test_torch_data)
 if predictions.is_cuda:
     predictions = predictions.cpu()
 u_pred = predictions[:, 0:1].numpy()
@@ -110,13 +129,13 @@ v_error2 = lp_error(v_pred, vfa, (text + "V%"), logger, 2)
 p_error2 = lp_error(p_pred, pfa, (text + "P%"), logger, 2)
 
 training_loss_sum = 0
-for keys in model.loss_history.keys():
-    training_loss_sum += model.loss_history[keys][-1]
-    model.logger.print(f"key: {keys}, Final loss {model.loss_history[keys][-1]:.2e}")
+for keys in solver.loss_history.keys():
+    training_loss_sum += solver.loss_history[keys][-1]
+    solver.logger.print(f"key: {keys}, Final loss {solver.loss_history[keys][-1]:.2e}")
 
-model.logger.print("******************************\n")
-model.logger.print(f"training loss sum: {training_loss_sum:.2e}")
-model.logger.print(f"file directory: {model.logger.get_output_dir()}")
+solver.logger.print("******************************\n")
+solver.logger.print(f"training loss sum: {training_loss_sum:.2e}")
+solver.logger.print(f"file directory: {solver.logger.get_output_dir()}")
 
 tstep = new_shape[0]
 xstep = new_shape[1]
@@ -156,7 +175,7 @@ nrows_ncols = (3, 3)
 values = [99]
 xref = 1
 yref = 1
-model_dirname = model.log_path
+model_dirname = solver.log_path
 img_width = 20
 img_height = 4
 ticks = 3
@@ -206,9 +225,9 @@ plotter.draw_contourf_regular_2D(
     ticks=ticks,
 )
 
-print(model.loss_history.keys())
+print(solver.loss_history.keys())
 plot_loss_history_dict(
-    model.loss_history,
+    solver.loss_history,
     os.path.join(logger.get_output_dir(), "loss_history_cavity.png"),
     y_max=20,
     legend=True,
