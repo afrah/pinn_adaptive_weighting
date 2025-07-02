@@ -45,7 +45,7 @@ class ContourPlotter:
         Each row (u, v, p) has independent scaling for solutions and errors.
         """
 
-        x_grid = xf.flatten()  # Convert to 1D arrays first
+        x_grid = xf.flatten()
         y_grid = yf.flatten()
         X, Y = np.meshgrid(x_grid, y_grid)
 
@@ -85,7 +85,7 @@ class ContourPlotter:
             direction="row",
             nrows_ncols=nrows_ncols,
             label_mode="1",
-            axes_pad=self.axes_pad,  # adjust vertical spacing  # (horizontal_pad, vertical_pad)
+            axes_pad=self.axes_pad,
             share_all=False,
             cbar_mode="each",
             cbar_location="right",
@@ -93,69 +93,43 @@ class ContourPlotter:
             cbar_pad=self.cbar_pad,
         )
 
-        # grid = ImageGrid(
-        #     fig,
-        #     111,
-        #     direction="row",
-        #     nrows_ncols=nrows_ncols,
-        #     label_mode="1",
-        #     axes_pad=self.axes_pad,
-        #     share_all=False,
-        #     cbar_mode="each",
-        #     cbar_location="right",
-        #     cbar_size="5%",
-        #     cbar_pad=0.02,
-        # )
-
         n_rows, n_cols = nrows_ncols
         plots_per_row = n_cols
 
-        # Process each row (u, v, p) separately
         plot_params = []
         for row in range(n_rows):
-            # Get data for current row (u, v, or p)
             row_start = row * plots_per_row
             row_end = row_start + plots_per_row
             row_data = data[row_start:row_end]
             row_titles = titles[row_start:row_end]
 
-            # Split into solutions (exact + predictions) and errors
             row_solutions = []
             row_errors = []
             for d, title in zip(row_data, row_titles):
-                # Extract 2D slice for current time step
                 d_slice = d[time_step] if d.ndim == 3 else d
                 if d_slice.ndim == 1:
                     d_slice = d_slice.reshape(X.shape)
 
                 if "error" in title.lower():
                     row_errors.append(d_slice)
-                    # print("inside if error title: ", title)
                 else:
                     row_solutions.append(d_slice)
-                    # print("inside else title: ", title)
 
-            # Calculate min/max for solutions and errors in this row
             solution_min = min(np.min(d) for d in row_solutions)
             solution_max = max(np.max(d) for d in row_solutions)
 
             if row_errors:
-                error_min = 0.0  # smin(np.min(d) for d in row_errors)
+                error_min = 0.0
                 error_max = max(np.max(d) for d in row_errors)
 
-            # Create parameters for each plot in current row
             for i, (d, title) in enumerate(zip(row_data, row_titles)):
-                # the every third plot is error
                 if i % 3 == 2:
                     cmap = ERROR_MAP
                     vmin, vmax = error_min, error_max
-                    # print("error title", title)
                 else:
                     cmap = SOLUTION_MAP
                     vmin, vmax = solution_min, solution_max
-                    # print("solution title", title)
 
-                # Handle zero-valued data
                 if vmin == vmax == 0:
                     vmin += -1e-16
                     vmax += 1e-6
@@ -172,12 +146,10 @@ class ContourPlotter:
                     }
                 )
 
-        # Create individual plots
         for idx, (ax, Z, params, title) in enumerate(
             zip(grid, data, plot_params, titles)
         ):
             ax.set_aspect("equal", adjustable="box")
-            # Create contour plot
             pcf = ax.contourf(X, Y, Z[time_step, :, :], **params["kwargs"])
 
             cb = ax.cax.colorbar(

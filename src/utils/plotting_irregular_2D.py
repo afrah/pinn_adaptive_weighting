@@ -13,10 +13,17 @@ ERROR_MAP = orange_cmap2
 
 
 class IrregularContourPlotter:
-    def __init__(self, fontsize: int = 7, labelsize: int = 7, axes_pad: float = 0.5):
+    def __init__(
+        self,
+        fontsize: int = 7,
+        labelsize: int = 7,
+        axes_pad: Tuple[float, float] = (0.8, 0.4),  # (horizontal_pad, vertical_pad)
+        cbar_pad: float = 0.02,  # padding between cbar and axis
+    ):
         self.fontsize = fontsize
         self.labelsize = labelsize
         self.axes_pad = axes_pad
+        self.cbar_pad = cbar_pad
 
     def draw_contourf_irregular_2D(
         self,
@@ -56,7 +63,6 @@ class IrregularContourPlotter:
             Time step indices to plot (for 2D data arrays)
         """
 
-        # Convert to 1D arrays for irregular mesh
         x_points = np.asarray(xf)
         y_points = np.asarray(yf)
 
@@ -102,7 +108,7 @@ class IrregularContourPlotter:
             cbar_mode="each",
             cbar_location="right",
             cbar_size="5%",
-            cbar_pad=0.02,
+            cbar_pad=self.cbar_pad,
         )
 
         n_rows, n_cols = nrows_ncols
@@ -164,7 +170,7 @@ class IrregularContourPlotter:
                 error_min = error_max = 0
 
             for i, (d, title) in enumerate(zip(row_data, row_titles)):
-                if "error" in title.lower():
+                if i % 3 == 2:
                     cmap = ERROR_MAP
                     vmin, vmax = error_min, error_max
                 else:
@@ -258,7 +264,7 @@ class IrregularContourPlotter:
                     [f"{y:.1f}" for y in np.linspace(y_points.min(), y_points.max(), 4)]
                 )
                 ax.set_xlabel(r"$x_1$→", fontsize=self.fontsize)
-                ax.set_ylabel(r"$x_2$→", fontsize=self.fontsize)
+                ax.set_ylabel(r"$x_2/c$→", fontsize=self.fontsize)
                 ax.tick_params(axis="both", which="major", labelsize=self.labelsize)
             else:
                 ax.set_xticks([])
@@ -273,78 +279,18 @@ class IrregularContourPlotter:
         img_width: int,
         img_height: int,
     ) -> None:
-        """Finalize figure with consistent styling"""
-        fig.set_size_inches(img_width, img_height, True)
+        print("img_width", img_width, "img_height", img_height)
+        fig.set_size_inches(w=img_width, h=img_height)
         plt.subplots_adjust(
             left=0.05,
             right=0.95,
-            bottom=0.15,
-            top=0.92,
-            wspace=0.5,
+            bottom=0,
+            top=0.12,
+            wspace=0.0,
+            hspace=0.05,
         )
-        plt.tight_layout()
         plt.savefig(
             path, dpi=300, bbox_inches="tight", facecolor="white", edgecolor="none"
         )
         plt.show()
         plt.close("all")
-
-    def create_animation(
-        self,
-        tf: np.ndarray,
-        xf: np.ndarray,
-        yf: np.ndarray,
-        data: List[np.ndarray],
-        titles: List[str],
-        nrows_ncols: Tuple[int, int],
-        time_steps: List[int],
-        model_dirname: str = "./",
-        filename: str = "animation.gif",
-        fps: int = 5,
-        npts: int = 200,
-    ) -> None:
-        """Create animation for time-dependent irregular mesh data"""
-        from matplotlib.animation import FuncAnimation
-
-        fig = plt.figure(figsize=(12, 8))
-        grid = ImageGrid(
-            fig,
-            111,
-            direction="row",
-            nrows_ncols=nrows_ncols,
-            label_mode="1",
-            axes_pad=self.axes_pad,
-            share_all=False,
-            cbar_mode="each",
-            cbar_location="right",
-            cbar_size="5%",
-            cbar_pad=0.02,
-        )
-
-        x_points = xf
-        y_points = yf
-        triang = tri.Triangulation(x_points, y_points)
-
-        xi = np.linspace(x_points.min(), x_points.max(), npts)
-        yi = np.linspace(y_points.min(), y_points.max(), npts)
-        Xi, Yi = np.meshgrid(xi, yi)
-
-        def animate(frame):
-            for ax in grid:
-                ax.clear()
-
-            for idx, (ax, Z, title) in enumerate(zip(grid, data, titles)):
-                z_slice = Z[frame] if Z.ndim == 3 else Z
-                if z_slice.ndim > 1:
-                    z_slice = z_slice
-
-                interpolator = tri.LinearTriInterpolator(triang, z_slice)
-                zi = interpolator(Xi, Yi)
-
-                pcf = ax.contourf(Xi, Yi, zi, levels=50, cmap=SOLUTION_MAP)
-                ax.set_aspect("equal")
-                ax.set_title(f"{title} (t={frame})", fontsize=self.fontsize)
-
-        anim = FuncAnimation(fig, animate, frames=len(time_steps), interval=1000 // fps)
-        anim.save(os.path.join(model_dirname, filename), writer="pillow", fps=fps)
-        plt.close()
