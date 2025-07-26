@@ -42,7 +42,7 @@ config = {
         "initial",
         "sensors",
     ],
-    "weighting": "Grad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
+    "weighting": "Grad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm"
 }
 
 log_path = config["log_path"]
@@ -62,7 +62,6 @@ solver.optimizer = torch.optim.Adam(
 )
 # if model.config.get("weighting") in [
 #     "Grad_norm",
-#     "SAGrad_norm",
 # ]:
 #     model.scheduler = torch.optim.lr_scheduler.StepLR(
 #         model.optimizer, step_size=10000, gamma=0.9

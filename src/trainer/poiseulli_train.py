@@ -10,7 +10,6 @@ from src.utils.adaptive_weighting import mask_function
 from src.utils.adaptive_weighting import update_sa_weights
 from src.utils.adaptive_weighting import update_weights_LRA
 from src.utils.adaptive_weighting import update_weights_grad_norm
-from src.utils.adaptive_weighting import update_weights_unified_sa_gradnorm
 
 
 def get_random_minibatch(dataset_length, batch_size):
@@ -23,13 +22,13 @@ def safe_zero_penalty(weighting, pred_v, true_v, weight=50.0):
     Compute zero penalty safely for different weighting methods
 
     Args:
-        weighting: Weighting method name ("RBA", "SA", "SAGrad_norm", etc.)
+        weighting: Weighting method name ("RBA", "SA", etc.)
         pred_v: Predicted v-velocity [batch_size, 1] or [batch_size]
         true_v: True v-velocity [batch_size, 1] or [batch_size]
         weight: Penalty weight scalar
 
     Returns:
-        For point-wise methods (RBA, SA, SAGrad_norm): [batch_size, 1] or [batch_size]
+        For point-wise methods (RBA, SA): [batch_size, 1] or [batch_size]
         For other methods: scalar tensor
     """
 
@@ -43,7 +42,7 @@ def safe_zero_penalty(weighting, pred_v, true_v, weight=50.0):
 
     truly_zero_mask = torch.abs(true_v_flat) < 1e-8
 
-    if weighting in ["RBA", "SA", "SAGrad_norm"]:
+    if weighting in ["RBA", "SA"]:
         # Point-wise weighting methods - return per-sample penalties
         if torch.sum(truly_zero_mask) > 0:
             penalty = torch.zeros_like(pred_v_flat, device=pred_v.device)
@@ -161,7 +160,6 @@ def compute_losses(solver):
     if solver.config["weighting"] in [
         "RBA",
         "SA",
-        "SAGrad_norm",
     ]:  # point-wise summation
         # Physics loss (PDE residuals)
         # lphy = continuity**2 + f_u**2 + f_v**2
@@ -332,40 +330,6 @@ def train(solver):
                 solver.weights[key] * bclosses[key] for key in solver.weights.keys()
             )
 
-        elif solver.config.get("weighting") == "SAGrad_norm":
-            if epoch == 0:
-                solver.initial_losses = {
-                    k: v.detach().clone() for k, v in bclosses.items()
-                }
-
-            if epoch % solver.config.get("update_weight_every") == 0:
-                solver.weights = update_weights_unified_sa_gradnorm(
-                    solver,
-                    bclosses,
-                    solver.gradnorm_alpha,
-                    solver.weights,
-                    solver.initial_losses,
-                )
-
-            component_losses = []
-            for key in solver.weights.keys():
-                weights = solver.weights[key]
-                mask_values = mask_function(
-                    weights, solver.mask_type, solver.mask_power
-                )
-
-                if mask_values.min() < 0:
-                    print(
-                        f"negative mask value detected.\nMask for {key}: min={mask_values.min()}, max={mask_values.max()}"
-                    )
-                    sys.exit(1)
-
-                # Compute weighted loss: (1/2) * Σ m(λ_i) * |residual_i|²
-                masked_residuals = mask_values * bclosses[key]
-                component_losses.append(0.5 * torch.mean(masked_residuals))
-
-            loss = sum(component_losses)
-
         else:
             loss_factors = {
                 "phy": 0.0,
@@ -378,7 +342,7 @@ def train(solver):
 
             loss = sum(loss_factors[key] * bclosses[key] for key in bclosses.keys())
 
-        if solver.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
+        if solver.config.get("weighting") in ["RBA", "SA"]:
             mean_loss = {
                 key: torch.mean(residuals) for key, residuals in bclosses_print.items()
             }
@@ -405,7 +369,7 @@ def train(solver):
         time_taken = time_end - time_start
 
         if epoch % solver.config.get("print_every") == 0:
-            if solver.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
+            if solver.config.get("weighting") in ["RBA", "SA"]:
                 for key in solver.weights.keys():
                     avg_weight = torch.mean(solver.weights[key]).item()
                     print(

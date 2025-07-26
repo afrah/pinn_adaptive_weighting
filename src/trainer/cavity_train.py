@@ -6,13 +6,13 @@ from src.nn.pde import navier_stokes_2D_operator
 from src.utils.printing import print_losses
 from src.utils.max_eigenvlaue_of_hessian import power_iteration
 
+# Import your existing adaptive weighting functions
 from src.utils.adaptive_weighting import update_weight_RBA
 from src.utils.adaptive_weighting import mask_function
 from src.utils.adaptive_weighting import update_sa_weights
 from src.utils.adaptive_weighting import update_weights_LRA
 from src.utils.adaptive_weighting import update_weights_grad_norm
-from src.utils.adaptive_weighting import update_weights_unified_sa_gradnorm
-
+from src.trainer.base_trainer import PINNSolver
 
 def get_random_minibatch(dataset_length, batch_size):
     batch_indices = random.sample(range(dataset_length), batch_size)
@@ -20,6 +20,9 @@ def get_random_minibatch(dataset_length, batch_size):
 
 
 def compute_losses(solver):
+    """Modified compute_losses function that works with all weighting methods including ConFIG."""
+    
+    # Your existing sampling logic
     batch_indices = get_random_minibatch(
         solver.data[0]["txy_domain"].shape[0], solver.batch_size
     )
@@ -71,11 +74,9 @@ def compute_losses(solver):
     pred_initial = solver.model.forward(txy_initial)
     pred_sensors = solver.model.forward(txy_sensors)
 
-    if solver.config["weighting"] in [
-        "RBA",
-        "SA",
-        "SAGrad_norm",
-    ]:  # point-wise summation
+    # Compute losses based on weighting method
+    if solver.config["weighting"] in ["RBA", "SA"]:
+        # Point-wise computation for these methods
         lphy = continuity**2 + f_u**2 + f_v**2
         lleft = (pred_left[:, 0] - uvp_left[:, 0]) ** 2 + (
             pred_left[:, 1] - uvp_left[:, 1]
@@ -97,7 +98,8 @@ def compute_losses(solver):
             + (pred_sensors[:, 1] - uvp_sensors[:, 1]) ** 2
             + (pred_sensors[:, 2] - uvp_sensors[:, 2]) ** 2
         )
-    else:  ## mean summation
+    else:
+        # Mean computation for other methods
         lphy = torch.mean(continuity**2 + f_u**2 + f_v**2)
         lleft = solver.loss_fn(pred_left[:, 0], uvp_left[:, 0]) + solver.loss_fn(
             pred_left[:, 1], uvp_left[:, 1]
@@ -116,7 +118,7 @@ def compute_losses(solver):
         ) + solver.loss_fn(pred_initial[:, 1], uvp_initial[:, 1])
 
         lsensors = (
-            solver.loss_fn(pred_sensors[:, 0], uvp_sensors[:, 0])
+            solver.loss_fn(pred_sensors[:, 0], uvp_sensors [:, 0])
             + solver.loss_fn(pred_sensors[:, 1], uvp_sensors[:, 1])
             + solver.loss_fn(pred_sensors[:, 2], uvp_sensors[:, 2])
         )
@@ -132,7 +134,7 @@ def compute_losses(solver):
     }
 
 
-def train(solver):
+def train(solver: PINNSolver):
     for epoch in range(solver.epochs + 1):
         time_start = time.time()
         solver.optimizer.zero_grad()
@@ -141,6 +143,8 @@ def train(solver):
         bclosses_print = {
             key: value.detach().clone() for key, value in bclosses.items()
         }
+        
+        # Handle different weighting methods
         if solver.config.get("weighting") == "RBA":
             solver.weights = update_weight_RBA(
                 bclosses, solver.weights, solver.ETA, solver.GAMMA
@@ -148,7 +152,7 @@ def train(solver):
             for key in solver.weights.keys():
                 if solver.weights[key].min() < 0:
                     print(
-                        f"negative value detetected.\nResiduals for {key}: min={solver.weights[key].min()}, max={solver.weights[key].max()}"
+                        f"negative value detected.\nResiduals for {key}: min={solver.weights[key].min()}, max={solver.weights[key].max()}"
                     )
                     sys.exit(1)
 
@@ -171,7 +175,7 @@ def train(solver):
                     )
                     if mask_values.min() < 0:
                         print(
-                            f"negative value detetected.\nResiduals for {key}: min={mask_values.min()}, max={mask_values.max()}"
+                            f"negative value detected.\nResiduals for {key}: min={mask_values.min()}, max={mask_values.max()}"
                         )
                         sys.exit(1)
                     # Compute weighted loss: (1/2) * Σ m(λ_i) * |residual_i|²
@@ -209,39 +213,36 @@ def train(solver):
             loss = sum(
                 solver.weights[key] * bclosses[key] for key in solver.weights.keys()
             )
-        elif solver.config.get("weighting") == "SAGrad_norm":
-            if epoch == 0:
-                solver.initial_losses = {
-                    k: v.detach().clone() for k, v in bclosses.items()
-                }
 
-            if epoch % solver.config.get("update_weight_every") == 0:
-                solver.weights = update_weights_unified_sa_gradnorm(
-                    solver,
-                    bclosses,
-                    solver.gradnorm_alpha,
-                    solver.weights,
-                    solver.initial_losses,
-                )
-            component_losses = []
-            for key, residuals in bclosses.items():
-                if key in solver.weights:
-                    weights = solver.weights[key]
-                    mask_values = mask_function(
-                        weights, solver.mask_type, solver.mask_power
-                    )
-                    if mask_values.min() < 0:
-                        print(
-                            f"negative value detetected.\nResiduals for {key}: min={mask_values.min()}, max={mask_values.max()}"
-                        )
-                        sys.exit(1)
-                    # Compute weighted loss: (1/2) * Σ m(λ_i) * |residual_i|²
-                    masked_residuals = mask_values * residuals
-                    component_losses.append(0.5 * torch.mean(masked_residuals))
+        elif solver.config.get("weighting") == "ConFIG":
+            # # ConFIG method - compute individual gradients and apply conflict-free updates
+            # # First, compute gradients for each loss term
+            # individual_gradients = solver.compute_individual_gradients(bclosses)
+            
+            # # Compute ConFIG gradient
+            # config_gradient = solver.compute_config_gradient(individual_gradients, solver.config_epsilon)
+            
+            # if config_gradient is not None:
+            #     # Apply ConFIG gradients to model parameters
+            #     solver.apply_config_gradients(config_gradient)
+            # else:
+            #     # Fallback to standard combined loss if ConFIG fails
+            #     solver.logger.print("ConFIG gradient computation failed, using standard loss combination")
+            #     loss = sum(bclosses.values())
+            #     loss.backward()
+            
+            # For ConFIG, we don't need to call loss.backward() since gradients are computed individually
+            # The total loss is computed for logging purposes only
+            loss = sum(bclosses.values())
 
-            loss = sum(component_losses)
+       
+        # Handle different weighting methods
+        if solver.config.get("weighting") == "SOAP":
+            # SOAP method - compute combined loss and let SOAP handle the optimization
+            loss = sum(bclosses.values())
 
         else:
+            # Default fixed weighting
             loss_factors = {
                 "phy": 0.15,
                 "left": 2.0,
@@ -254,7 +255,8 @@ def train(solver):
 
             loss = sum(factor * bclosses[key] for key, factor in loss_factors.items())
 
-        if solver.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
+        # Handle loss history updates based on weighting method
+        if solver.config.get("weighting") in ["RBA", "SA"]:
             mean_loss = {
                 key: torch.mean(residuals) for key, residuals in bclosses_print.items()
             }
@@ -262,13 +264,13 @@ def train(solver):
         else:
             solver.update_epoch_loss(bclosses_print)
 
+        # Backward pass and optimization step (except for ConFIG which handles it differently)
+        # if solver.config.get("weighting") not in ["ConFIG", "SOAP"]:
         loss.backward()
+        
         solver.optimizer.step()
-        # if solver.config.get("weighting") in ["SA", "Grad_norm", "SAGrad_norm"]:
-        #     solver.scheduler.step(loss)
-        # else:
-        #     solver.scheduler.step()
 
+        # Update SA weights if using SA method
         if solver.config.get("weighting") == "SA":
             with torch.no_grad():
                 solver.weights = update_sa_weights(
@@ -282,8 +284,9 @@ def train(solver):
         time_end = time.time()
         time_taken = time_end - time_start
 
+        # Print progress and weights
         if epoch % solver.config.get("print_every") == 0:
-            if solver.config.get("weighting") in ["RBA", "SA", "SAGrad_norm"]:
+            if solver.config.get("weighting") in ["RBA", "SA"]:
                 for key in solver.weights.keys():
                     avg_weight = torch.mean(solver.weights[key]).item()
                     print(
@@ -296,6 +299,30 @@ def train(solver):
                     print(
                         f"{solver.config.get('weighting')} weight {key}: {weight_val:.2e}"
                     )
+            
+            elif solver.config.get("weighting") == "ConFIG":
+                # ConFIG doesn't use explicit weights, but we can print gradient statistics
+                if 'individual_gradients' in locals() and individual_gradients:
+                    print("ConFIG gradient statistics:")
+                    for key, grad in individual_gradients.items():
+                        if grad is not None:
+                            grad_norm = torch.norm(grad).item()
+                            print(f"  {key} gradient norm: {grad_norm:.2e}")
+
+                else:
+                    print("ConFIG gradient statistics not available")
+                    
+                    
+                    
+            elif solver.config.get("weighting") == "SOAP":
+                # SOAP doesn't use explicit weights, but we can print optimizer statistics
+                print("SOAP optimizer - second-order gradient alignment active")
+                if hasattr(solver.optimizer, 'state') and solver.optimizer.state:
+                    total_params = 0
+                    for param_group in solver.optimizer.param_groups:
+                        for p in param_group['params']:
+                            total_params += p.numel()
+                    print(f"  Total parameters under SOAP optimization: {total_params}")
 
             print_losses(solver, epoch, time_taken)
             solver.save_state(epoch)

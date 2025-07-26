@@ -34,7 +34,12 @@ config = {
     "activation": "bspline",  # options: tanh , bspline
     "device": DEVICE,
     "loss_list": ["phy", "left", "right", "bottom", "up", "initial", "sensors"],
-    "weighting": "Grad_norm",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "SAGrad_norm"
+    "weighting": "ConFIG",  # options: "RBA", "Fixed", "SA", "LRA" , "Grad_norm", "ConFIG", "SOAP"
+    # ConFIG-specific parameters
+    "beta1": 0.9,
+    "beta2": 0.99,
+    "eps": 1e-8,
+    "momentum_update_freq": 2,
 }
 
 
@@ -51,18 +56,43 @@ train_dataloader = obj.__getitem__()
 solver = PINNSolver(logger, config, data=train_dataloader).to(DEVICE)
 
 
-solver.optimizer = torch.optim.Adam(
-    filter(lambda p: p.requires_grad, solver.parameters()),
-    lr=solver.config["lr"],
-)
-# if model.config.get("weighting") in [
-#     "Grad_norm",
-#     "SAGrad_norm",
-# ]:
-#     model.scheduler = torch.optim.lr_scheduler.StepLR(
-#         model.optimizer, step_size=10000, gamma=0.9
-#     )
-# else:
+# Update optimizer initialization to handle SOAP
+if config["weighting"] == "ConFIG":
+    
+    """Setup ConFIG optimizer with proper loss functions."""
+    from src.optimizers.config import ConFIGOptimizer
+    from src.trainer.cavity_train_config import create_loss_functions
+    # Create loss functions for ConFIG
+    loss_functions = create_loss_functions(solver)
+    
+    # Initialize ConFIG optimizer
+    solver.optimizer = ConFIGOptimizer(
+        solver.parameters(),
+        loss_functions=loss_functions, 
+        lr=config["lr"],
+        beta1=config["beta1"],
+        beta2=config["beta2"],
+        eps=config["eps"],
+        config_eps=config.get("config_eps", 1e-8),
+        momentum_update_freq=config["momentum_update_freq"]
+    )   
+    
+elif config["weighting"] == "SOAP":
+    from src.optimizers.soap import SOAPOptimizer
+    solver.optimizer = SOAPOptimizer(
+        filter(lambda p: p.requires_grad, solver.parameters()),
+        lr=config["lr"],
+        beta1=config["beta1"],
+        beta2=config["beta2"],
+        eps=config["eps"],
+        update_freq=config["momentum_update_freq"]
+    )
+else:
+    solver.optimizer = torch.optim.Adam(
+        filter(lambda p: p.requires_grad, solver.parameters()),
+        lr=solver.config["lr"],
+    )
+
 solver.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
     solver.optimizer, mode="min", factor=1.0e-6, patience=10000, verbose=True
 )
@@ -77,7 +107,11 @@ solver.logger.print(f"device: {solver.device}")
 total_params = sum(p.numel() for p in solver.parameters())
 solver.logger.print(f"Total number of parameters: {total_params}")
 
-cavity_train.train(solver)
+if config["weighting"] == "ConFIG":
+    from src.trainer import cavity_train_config
+    cavity_train_config.train(solver)
+else:
+    cavity_train.train(solver)
 
 solver.save_state(config["epochs"])
 

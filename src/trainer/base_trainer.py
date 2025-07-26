@@ -26,14 +26,13 @@ class PINNSolver(nn.Module):
         self.trace_jacobian_ic_log = []
         self.trace_jacobian_res_log = []
 
-        # self.activation = nn.Tanh()
-
         self.batch_size = self.config["batch_size"]
         self.epochs = self.config["epochs"]
         self.optimizer = None
         self.scheduler = None
         self.network = self.config["network"]
-        # self.layers = nn.ModuleList().to(self.device)
+        
+        # Initialize model
         if self.config["activation"] == "bspline":
             self.model = BsplineModel(self.network, device=self.device)
         elif self.config["activation"] == "tanh":
@@ -42,7 +41,20 @@ class PINNSolver(nn.Module):
             print(f"Unknown activation: {self.config['activation']}")
             exit()
         self.model.to(self.device)
-        if self.config.get("weighting") == "RBA":
+        
+        # Initialize weighting method
+        self._initialize_weighting()
+        
+        self.loss_fn = torch.nn.MSELoss()
+        self.epoch_loss = {loss: 0.0 for loss in self.config["loss_list"]}
+
+        self._initialize_logging()
+
+    def _initialize_weighting(self):
+        """Initialize weights and parameters based on weighting method."""
+        weighting_method = self.config.get("weighting")
+        
+        if weighting_method == "RBA":
             self.weights = {
                 key: torch.ones(
                     self.batch_size,
@@ -53,15 +65,12 @@ class PINNSolver(nn.Module):
                 )
                 for key in self.config["loss_list"]
             }
-            self.ETA = self.config.get("rba_eta", 0.5)  # η* (learning rate)
-            self.GAMMA = self.config.get("rba_gamma", 0.5)  # γ (decay parameter)
+            self.ETA = self.config.get("rba_eta", 0.5)
+            self.GAMMA = self.config.get("rba_gamma", 0.5)
 
-        elif self.config.get("weighting") == "SA":
+        elif weighting_method == "SA":
             self.sa_lr = self.config.get("sa_learning_rate", 0.001)
-            self.mask_type = self.config.get(
-                "mask_type",
-                "polynomial",  # options: "polynomial", "sigmoid", "exponential", "softplus", "scaled_sigmoid"
-            )
+            self.mask_type = self.config.get("mask_type", "polynomial")
             self.mask_power = self.config.get("mask_power", 2)
 
             self.weights = nn.ParameterDict()
@@ -75,7 +84,7 @@ class PINNSolver(nn.Module):
                     )
                 )
 
-        elif self.config.get("weighting") == "LRA":
+        elif weighting_method == "LRA":
             self.alpha = 0.5
             self.weights = {
                 key: torch.tensor(
@@ -87,7 +96,7 @@ class PINNSolver(nn.Module):
                 for key in self.config["loss_list"]
             }
 
-        elif self.config.get("weighting") == "Grad_norm":
+        elif weighting_method == "Grad_norm":
             self.gradnorm_alpha = self.config.get("gradnorm_alpha", 0.5)
             self.initial_losses = None
             self.weights = nn.ParameterDict(
@@ -103,45 +112,51 @@ class PINNSolver(nn.Module):
                     for key in self.config["loss_list"]
                 }
             )
-        elif self.config.get("weighting") == "SAGrad_norm":
-            self.gradnorm_alpha = self.config.get("gradnorm_alpha", 0.5)
-            self.initial_losses = None
-            self.sa_lr = self.config.get("sa_learning_rate", 0.001)
-            self.mask_type = self.config.get(
-                "mask_type",
-                "polynomial",  # options: "polynomial", "sigmoid"
-            )
-            self.mask_power = self.config.get("mask_power", 2)
 
-            self.weights = nn.ParameterDict()
-            for key in self.config["loss_list"]:
-                self.weights[key] = nn.Parameter(
-                    torch.ones(
-                        self.batch_size,
-                        dtype=torch.float32,
-                        requires_grad=True,
-                        device=self.device,
-                    )
+        elif weighting_method == "ConFIG":
+            # ConFIG-specific initialization
+            self.config_lr = self.config.get("config_lr", 0.01)
+            self.config_epsilon = self.config.get("config_epsilon", 1e-8)
+            
+            # ConFIG doesn't use explicit weights, but we initialize for consistency
+            self.weights = {
+                key: torch.tensor(
+                    1.0, 
+                    dtype=torch.float32, 
+                    requires_grad=True, 
+                    device=self.device
                 )
-
-        # for index in range(len(self.network) - 1):
-        #     self.layers.append(
-        #         nn.Linear(self.network[index], self.network[index + 1]).to(self.device)
-        #     )
-
-        self.loss_fn = torch.nn.MSELoss()
-        self.epoch_loss = {loss: 0.0 for loss in self.config["loss_list"]}
-
-        self._initialize_logging()
-        # self._initialize_weights()
-
-        # def _initialize_weights(self):
-        #     """Apply Xavier initialization to all layers."""
-        #     for layer in self.layers:
-        #         if isinstance(layer, nn.Linear):
-        #             nn.init.xavier_normal_(layer.weight)
-        #             if layer.bias is not None:
-        #                 nn.init.zeros_(layer.bias)
+                for key in self.config["loss_list"]
+            }
+            
+            # We'll replace the optimizer later with ConFIG optimizer
+            self._use_config_optimizer = True
+            
+        elif weighting_method == "SOAP":
+                # SOAP-specific initialization
+                self.soap_lr = self.config.get("soap_lr", 0.001)
+                self.soap_beta1 = self.config.get("soap_beta1", 0.9)
+                self.soap_beta2 = self.config.get("soap_beta2", 0.99)
+                self.soap_eps = self.config.get("soap_eps", 1e-8)
+                self.soap_update_freq = self.config.get("soap_update_freq", 2)
+                
+                # SOAP doesn't use explicit weights but we initialize for consistency
+                self.weights = {
+                    key: torch.tensor(
+                        1.0, 
+                        dtype=torch.float32, 
+                        requires_grad=False, 
+                        device=self.device
+                    )
+                    for key in self.config["loss_list"]
+                }
+                
+                # Flag to use SOAP optimizer
+                self._use_soap_optimizer = True
+                
+        else:
+            # Default case - no adaptive weighting
+            self.weights = None
 
     def _initialize_logging(self):
         self.log_path = self.logger.get_output_dir()
@@ -158,23 +173,13 @@ class PINNSolver(nn.Module):
         for key in self.config["loss_list"]:
             self.loss_history[key].append(self.epoch_loss[key].item())
 
-    # def forward(self, x, min_x=0.0, max_x=1.0) -> torch.Tensor:
-    #     # x = 2.0 * (x - min_x) / (max_x - min_x) - 1.0
-
-    #     for index in range(len(self.layers[:-1])):
-    #         x = self.layers[index](x)
-    #         x = self.activation(x)
-
-    #     x = self.layers[-1](x)
-    #     return x
-
     def save_state(self, epoch):
         state = {
             "args": self.config,
             "network": self.network,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
-            "scheduler_state_dict": self.scheduler.state_dict(),
+            "scheduler_state_dict": self.scheduler.state_dict() if self.scheduler else None,
             "loss_history": self.loss_history,
             "log_path": self.log_path,
             "max_eig_hessian_bc_log": self.max_eig_hessian_bc_log,
