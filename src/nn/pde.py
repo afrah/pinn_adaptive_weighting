@@ -38,4 +38,5 @@ def navier_stokes_2D_operator(model, t, x, y, min_x=0, max_x=1):
     continuity = u_x + v_y
     f_u = u_t + (u * u_x + v * u_y) + 1.0 / DENSITY * p_x - mu * (u_xx + u_yy)
     f_v = v_t + (u * v_x + v * v_y) + 1.0 / DENSITY * p_y - mu * (v_xx + v_yy)
-    return [continuity.squeeze(-1), f_u.squeeze(-1), f_v.squeeze(-1)]
+   
+    return [continuity, f_u, f_v]

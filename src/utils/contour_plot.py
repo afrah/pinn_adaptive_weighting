@@ -26,37 +26,31 @@ class ContourPlotter:
 
     def draw_contourf_regular_2D(
         self,
-        tf: np.ndarray,
-        xf: np.ndarray,
-        yf: np.ndarray,
         data: List[np.ndarray],
-        titles: List[str],
         nrows_ncols: Tuple[int, int],
+        titles: List[str],
+        x_points: np.ndarray,
+        y_points: np.ndarray,
+        gird_type: str,
         time_steps: List[int],
-        xref: float = 1.0,
-        yref: float = 1.0,
-        model_dirname: str = "./",
+        filename: str = "./",
         img_width: int = 10,
         img_height: int = 10,
         ticks: int = 3,
     ) -> None:
-        """
-        Draw 2D contour plots for cavity flow results.
-        Each row (u, v, p) has independent scaling for solutions and errors.
-        """
 
-        x_grid = xf.flatten()
-        y_grid = yf.flatten()
+        x_grid = x_points.flatten()
+        y_grid = y_points.flatten()
         X, Y = np.meshgrid(x_grid, y_grid)
 
         for time_step in time_steps:
-            filename = os.path.join(model_dirname, f"tricontourf_{time_step}.pdf")
+            filename = os.path.join(filename, f"tricontourf_{time_step}.pdf")
             self._create_contour_plot(
                 data=data,
                 nrows_ncols=nrows_ncols,
                 titles=titles,
-                X=X,
-                Y=Y,
+                x_points=X,
+                y_points=Y,
                 time_step=time_step,
                 filename=filename,
                 img_width=img_width,
@@ -69,8 +63,8 @@ class ContourPlotter:
         data: List[np.ndarray],
         nrows_ncols: Tuple[int, int],
         titles: List[str],
-        X: np.ndarray,
-        Y: np.ndarray,
+        x_points: np.ndarray,
+        y_points: np.ndarray,
         time_step: int,
         filename: str,
         img_width: int,
@@ -108,7 +102,7 @@ class ContourPlotter:
             for d, title in zip(row_data, row_titles):
                 d_slice = d[time_step] if d.ndim == 3 else d
                 if d_slice.ndim == 1:
-                    d_slice = d_slice.reshape(X.shape)
+                    d_slice = d_slice.reshape(x_points.shape)
 
                 if "error" in title.lower():
                     row_errors.append(d_slice)
@@ -150,31 +144,34 @@ class ContourPlotter:
             zip(grid, data, plot_params, titles)
         ):
             ax.set_aspect("equal", adjustable="box")
-            pcf = ax.contourf(X, Y, Z[time_step, :, :], **params["kwargs"])
+            pcf = ax.contourf(x_points, y_points, Z[time_step, :, :], **params["kwargs"])
 
             cb = ax.cax.colorbar(
                 pcf,
                 ticks=np.linspace(params["minmax"][0], params["minmax"][1], ticks),
                 format="%.1e",
             )
+            
             cb.ax.tick_params(labelsize=self.labelsize)
 
             for spine in ax.spines.values():
                 spine.set_visible(False)
-
+            
             ax.set_title(title, fontsize=self.fontsize, pad=7)
-
+            ax.set_xlim(x_points.min(), x_points.max())
+            ax.set_ylim(y_points.min(), y_points.max())
+            
             row = idx // plots_per_row
             col = idx % plots_per_row
 
             if row == n_rows - 1 and col == 0:
-                ax.set_xticks(np.linspace(X.min(), X.max(), 3))
-                ax.set_yticks(np.linspace(Y.min(), Y.max(), 4))
+                ax.set_xticks(np.linspace(x_points.min(), x_points.max(), 3))
+                ax.set_yticks(np.linspace(y_points.min(), y_points.max(), 4))
                 ax.set_xticklabels(
-                    [f"{x:.1f}" for x in np.linspace(X.min(), X.max(), 3)]
+                    [f"{x:.1f}" for x in np.linspace(x_points.min(), x_points.max(), 3)]
                 )
                 ax.set_yticklabels(
-                    [f"{y:.1f}" for y in np.linspace(Y.min(), Y.max(), 4)]
+                    [f"{y:.1f}" for y in np.linspace(y_points.min(), y_points.max(), 4)]
                 )
                 ax.set_xlabel(r"$x_1$→", fontsize=self.fontsize)
                 ax.set_ylabel(r"$x_2/c$→", fontsize=self.fontsize)
@@ -200,7 +197,7 @@ class ContourPlotter:
             bottom=0,
             top=0.12,
             wspace=0.0,
-            hspace=0.05,  # smaller value = less vertical spacing
+            hspace=0.05,
         )
         # plt.tight_layout(pad=0.0)
         plt.savefig(

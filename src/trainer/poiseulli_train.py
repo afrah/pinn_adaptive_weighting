@@ -161,8 +161,7 @@ def compute_losses(solver):
         "RBA",
         "SA",
     ]:  # point-wise summation
-        # Physics loss (PDE residuals)
-        # lphy = continuity**2 + f_u**2 + f_v**2
+        lphy = continuity**2 + f_u**2 + f_v**2
 
         linlet = (  # at the inlet, u is non-zero, v is zero
             ((pred_inlet[:, 0] - uvp_inlet[:, 0]) ** 2)
@@ -252,6 +251,8 @@ def train(solver):
     Training loop for Poiseuille flow PINN with various weighting schemes
     """
     for epoch in range(solver.epochs + 1):
+        # torch.cuda.reset_peak_memory_stats() 
+
         time_start = time.time()
         solver.optimizer.zero_grad()
 
@@ -382,6 +383,8 @@ def train(solver):
                     print(
                         f"{solver.config.get('weighting')} weight {key}: {weight_val:.2e}"
                     )
-
+            time_end = time.time()
+            time_taken = time_end - time_start
+            # peak_mem = torch.cuda.max_memory_allocated() / (1024**2)  # MB
             print_losses(solver, epoch, time_taken)
             solver.save_state(epoch)

@@ -67,7 +67,6 @@ class PINNSolver(nn.Module):
             }
             self.ETA = self.config.get("rba_eta", 0.5)
             self.GAMMA = self.config.get("rba_gamma", 0.5)
-
         elif weighting_method == "SA":
             self.sa_lr = self.config.get("sa_learning_rate", 0.001)
             self.mask_type = self.config.get("mask_type", "polynomial")

@@ -206,7 +206,7 @@ plotter.draw_contourf_regular_2D(
     time_steps=values,
     xref=xref,
     yref=yref,
-    model_dirname=model_dirname,
+    filename=model_dirname,
     img_width=img_width,
     img_height=img_height,
     ticks=ticks,

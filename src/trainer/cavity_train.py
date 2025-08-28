@@ -4,7 +4,6 @@ import time
 import sys
 from src.nn.pde import navier_stokes_2D_operator
 from src.utils.printing import print_losses
-from src.utils.max_eigenvlaue_of_hessian import power_iteration
 
 # Import your existing adaptive weighting functions
 from src.utils.adaptive_weighting import update_weight_RBA
@@ -78,25 +77,25 @@ def compute_losses(solver):
     if solver.config["weighting"] in ["RBA", "SA"]:
         # Point-wise computation for these methods
         lphy = continuity**2 + f_u**2 + f_v**2
-        lleft = (pred_left[:, 0] - uvp_left[:, 0]) ** 2 + (
-            pred_left[:, 1] - uvp_left[:, 1]
+        lleft = (pred_left[:, 0:1] - uvp_left[:, 0:1]) ** 2 + (
+            pred_left[:, 1:2] - uvp_left[:, 1:2]
         ) ** 2
-        lright = (pred_right[:, 0] - uvp_right[:, 0]) ** 2 + (
-            pred_right[:, 1] - uvp_right[:, 1]
+        lright = (pred_right[:, 0:1] - uvp_right[:, 0:1]) ** 2 + (
+            pred_right[:, 1:2] - uvp_right[:, 1:2]
         ) ** 2
-        lbottom = (pred_bottom[:, 0] - uvp_bottom[:, 0]) ** 2 + (
-            pred_bottom[:, 1] - uvp_bottom[:, 1]
+        lbottom = (pred_bottom[:, 0:1] - uvp_bottom[:, 0:1]) ** 2 + (
+            pred_bottom[:, 1:2] - uvp_bottom[:, 1:2]
         ) ** 2
-        lup = (pred_up[:, 0] - uvp_up[:, 0]) ** 2 + (pred_up[:, 1] - uvp_up[:, 1]) ** 2
+        lup = (pred_up[:, 0:1] - uvp_up[:, 0:1]) ** 2 + (pred_up[:, 1:2] - uvp_up[:, 1:2]) ** 2
         linitial = (
-            (pred_initial[:, 0] - uvp_initial[:, 0]) ** 2
-            + (pred_initial[:, 1] - uvp_initial[:, 1]) ** 2
-            + (pred_initial[:, 2] - uvp_initial[:, 2]) ** 2
+            (pred_initial[:, 0:1] - uvp_initial[:, 0:1]) ** 2
+            + (pred_initial[:, 1:2] - uvp_initial[:, 1:2]) ** 2
+            + (pred_initial[:, 2:3] - uvp_initial[:, 2:3]) ** 2
         )
         lsensors = (
-            (pred_sensors[:, 0] - uvp_sensors[:, 0]) ** 2
-            + (pred_sensors[:, 1] - uvp_sensors[:, 1]) ** 2
-            + (pred_sensors[:, 2] - uvp_sensors[:, 2]) ** 2
+            (pred_sensors[:, 0:1] - uvp_sensors[:, 0:1]) ** 2
+            + (pred_sensors[:, 1:2] - uvp_sensors[:, 1:2]) ** 2
+            + (pred_sensors[:, 2:3] - uvp_sensors[:, 2:3]) ** 2
         )
     else:
         # Mean computation for other methods
@@ -122,6 +121,14 @@ def compute_losses(solver):
             + solver.loss_fn(pred_sensors[:, 1], uvp_sensors[:, 1])
             + solver.loss_fn(pred_sensors[:, 2], uvp_sensors[:, 2])
         )
+        
+    # print(f"inside compute_losses lphy: {lphy.shape}")
+    # print(f"inside compute_losses lleft: {lleft.shape}")
+    # print(f"inside compute_losses lright: {lright.shape}")
+    # print(f"inside compute_losses lbottom: {lbottom.shape}")
+    # print(f"inside compute_losses lup: {lup.shape}")
+    # print(f"inside compute_losses linitial: {linitial.shape}")
+    # print(f"inside compute_losses lsensors: {lsensors.shape}")
 
     return {
         "phy": lphy,
@@ -135,7 +142,10 @@ def compute_losses(solver):
 
 
 def train(solver: PINNSolver):
+
     for epoch in range(solver.epochs + 1):
+        # torch.cuda.reset_peak_memory_stats() 
+
         time_start = time.time()
         solver.optimizer.zero_grad()
 
@@ -155,15 +165,15 @@ def train(solver: PINNSolver):
                         f"negative value detected.\nResiduals for {key}: min={solver.weights[key].min()}, max={solver.weights[key].max()}"
                     )
                     sys.exit(1)
-
+                    
             weighted_losses = []
             for key, residuals in bclosses.items():
                 weighted_loss = torch.mean(
-                    (solver.weights[key] * torch.sqrt(residuals)) ** 2
+                    ( solver.weights[key] * torch.sqrt(residuals)) ** 2
                 )
                 weighted_losses.append(weighted_loss)
-
-            loss = sum(weighted_losses)
+                
+            loss = sum(weighted_losses)        
 
         elif solver.config.get("weighting") == "SA":
             component_losses = []
@@ -237,7 +247,7 @@ def train(solver: PINNSolver):
 
        
         # Handle different weighting methods
-        if solver.config.get("weighting") == "SOAP":
+        elif solver.config.get("weighting") == "SOAP":
             # SOAP method - compute combined loss and let SOAP handle the optimization
             loss = sum(bclosses.values())
 
@@ -264,8 +274,7 @@ def train(solver: PINNSolver):
         else:
             solver.update_epoch_loss(bclosses_print)
 
-        # Backward pass and optimization step (except for ConFIG which handles it differently)
-        # if solver.config.get("weighting") not in ["ConFIG", "SOAP"]:
+        # print(f"using loss: {loss}")
         loss.backward()
         
         solver.optimizer.step()
@@ -280,9 +289,6 @@ def train(solver: PINNSolver):
                     solver.mask_power,
                     solver.sa_lr,
                 )
-
-        time_end = time.time()
-        time_taken = time_end - time_start
 
         # Print progress and weights
         if epoch % solver.config.get("print_every") == 0:
@@ -312,8 +318,6 @@ def train(solver: PINNSolver):
                 else:
                     print("ConFIG gradient statistics not available")
                     
-                    
-                    
             elif solver.config.get("weighting") == "SOAP":
                 # SOAP doesn't use explicit weights, but we can print optimizer statistics
                 print("SOAP optimizer - second-order gradient alignment active")
@@ -324,5 +328,9 @@ def train(solver: PINNSolver):
                             total_params += p.numel()
                     print(f"  Total parameters under SOAP optimization: {total_params}")
 
+
+            time_end = time.time()
+            time_taken = time_end - time_start
+            # peak_mem = torch.cuda.max_memory_allocated() / (1024**2)  # MB
             print_losses(solver, epoch, time_taken)
             solver.save_state(epoch)

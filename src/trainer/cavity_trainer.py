@@ -19,8 +19,11 @@ input_dim = 3
 hidden_dim = 50
 network = [input_dim, hidden_dim, hidden_dim, hidden_dim, output_dim]
 
-
+CHECKPOINT_PATH="./checkpoints/cavity"
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+log_path = CHECKPOINT_PATH
+logger = Logging(log_path)
 
 config = {
     "batch_size": 128,
@@ -29,7 +32,7 @@ config = {
     "seed": 1,
     "print_every": 4000,
     "update_weight_every": 1,
-    "log_path": "./checkpoints/cavity",
+    "log_path": CHECKPOINT_PATH,
     "network": network,
     "activation": "bspline",  # options: tanh , bspline
     "device": DEVICE,
@@ -43,8 +46,7 @@ config = {
 }
 
 
-log_path = config["log_path"]
-logger = Logging(log_path)
+
 
 
 data_file = "./datasets/cavity.mat"
@@ -253,7 +255,7 @@ plotter.draw_contourf_regular_2D(
     time_steps=values,
     xref=xref,
     yref=yref,
-    model_dirname=model_dirname,
+    filename=model_dirname,
     img_width=img_width,
     img_height=img_height,
     ticks=ticks,

@@ -24,6 +24,7 @@ def update_weight_RBA(bclosses, weights, ETA=0.5, GAMMA=0.5, logger=None):
     updated_weights = {}
 
     for key, weight in weights.items():
+
         residuals = bclosses[key]  # Shape: [batch_size] or scalar
 
         # Compute |e_i| / ||e||_∞ (normalized residuals)
@@ -34,7 +35,6 @@ def update_weight_RBA(bclosses, weights, ETA=0.5, GAMMA=0.5, logger=None):
         if max_residual > 1e-10:
             normalized_residuals = abs_residuals / max_residual
         else:
-            normalized_residuals = torch.zeros_like(abs_residuals)
             if logger is not None:
                 logger.print(
                     f"warning: key: {key}, max_residual is too small: {max_residual}, setting normalized_residuals to zero"
@@ -45,9 +45,7 @@ def update_weight_RBA(bclosses, weights, ETA=0.5, GAMMA=0.5, logger=None):
                 )
             sys.exit(1)
 
-        # Apply the RBA update rule: λ^(k+1) = γλ^k + η* * normalized_residuals
-
-        # RBA update equation
+        # Apply the RBA update rule: λ^(k+1) = γλ^k + η * normalized_residuals
         updated_weights[key] = (GAMMA * weight + ETA * normalized_residuals).detach()
 
     return updated_weights
@@ -62,11 +60,9 @@ def mask_function(lambda_vals, mask_type="polynomial", mask_power=2):
     """
     if mask_type == "polynomial":
         # m(λ) = c * λ^q where c, q > 0
-        # This is the most common choice in the paper
         return torch.clamp(lambda_vals, min=1e-6, max=1.0e2) ** mask_power
 
     elif mask_type == "sigmoid":
-        # Modified sigmoid that doesn't saturate
         # m(λ) = λ * sigmoid(λ) - always increasing and unbounded
         sig = torch.sigmoid(lambda_vals)
         return lambda_vals * sig
@@ -81,7 +77,6 @@ def mask_function(lambda_vals, mask_type="polynomial", mask_power=2):
 
     elif mask_type == "scaled_sigmoid":
         # m(λ) = scale * sigmoid(λ) where scale grows with λ
-        # This creates a smooth transition that doesn't saturate
         scale = 1 + lambda_vals
         return scale * torch.sigmoid(lambda_vals)
 
@@ -90,10 +85,7 @@ def mask_function(lambda_vals, mask_type="polynomial", mask_power=2):
 
 
 def mask_derivative(lambda_vals, mask_type="polynomial", mask_power=2):
-    """
-    Derivative of the mask function m'(λ)
-    Required for gradient computation in SA-PINN training
-    """
+
     if mask_type == "polynomial":
         return mask_power * torch.clamp(lambda_vals, min=1e-66, max=1.0e2) ** (
             mask_power - 1
@@ -114,18 +106,10 @@ def mask_derivative(lambda_vals, mask_type="polynomial", mask_power=2):
         sig = torch.sigmoid(lambda_vals)
         # d/dλ [(1 + λ) * sigmoid(λ)]
         return sig + (1 + lambda_vals) * sig * (1 - sig)
-
-    else:
-        raise ValueError(f"Unknown mask type: {mask_type}")
-    """
-    Mask function m(λ) that is nonnegative, differentiable, and strictly increasing
-    """
-    if mask_type == "polynomial":
+  
+    elif mask_type == "polynomial":
         # m(λ) = c * λ^q where c, q > 0
         return torch.clamp(lambda_vals, min=1e-8) ** mask_power
-    elif mask_type == "sigmoid":
-        # Smooth sigmoid mask
-        return torch.sigmoid(lambda_vals)
     else:
         raise ValueError(f"Unknown mask type: {mask_type}")
 
@@ -133,9 +117,7 @@ def mask_derivative(lambda_vals, mask_type="polynomial", mask_power=2):
 def update_sa_weights(
     residuals_dict, sa_weights, mask_type="polynomial", mask_power=2, sa_lr=0.001
 ):
-    """
-    Update SA weights using gradient ascent
-    """
+
     for key, weight in sa_weights.items():
         if weight.min() < 0:
             print(
@@ -171,20 +153,16 @@ def compute_gradients(model, loss):
         if param.requires_grad and "layers" in name:
             network_params.append(param)
 
-    # Compute gradients with respect to the model's parameters
     loss_gradients = torch.autograd.grad(
         loss,
         network_params,
         create_graph=True,
     )
 
-    # Apply torch.abs to each tensor in loss_gradients
     loss_gradients_abs = [torch.abs(g) for g in loss_gradients if g is not None]
 
-    # Flatten all gradients into one tensor
     loss_gradients_flat = torch.cat([g.view(-1) for g in loss_gradients_abs])
 
-    # Compute mean and max of the flattened gradients
     mean_grad = loss_gradients_flat.mean()
     max_grad = loss_gradients_flat.max()
 
@@ -197,7 +175,6 @@ def update_weights_LRA(model, loss_list, alpha, weights):
     for key in weights.keys():
         loss_grads[key] = compute_gradients(model, loss_list[key])
 
-    # if loss_grads and "phy" in loss_grads:
     max_residual_grad = loss_grads["phy"][0]  # max_θn{|∇_θL_r(θ_n)|}
 
     for key, weight in weights.items():

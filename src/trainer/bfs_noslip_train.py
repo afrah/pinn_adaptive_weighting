@@ -4,14 +4,12 @@ import time
 import sys
 from src.nn.pde import navier_stokes_2D_operator
 from src.utils.printing import print_losses
-from src.utils.max_eigenvlaue_of_hessian import power_iteration
 
 from src.utils.adaptive_weighting import update_weight_RBA
 from src.utils.adaptive_weighting import mask_function
 from src.utils.adaptive_weighting import update_sa_weights
 from src.utils.adaptive_weighting import update_weights_LRA
 from src.utils.adaptive_weighting import update_weights_grad_norm
-from src.utils.adaptive_weighting import update_weights_unified_sa_gradnorm
 
 
 def get_random_minibatch(dataset_length, batch_size):
@@ -251,28 +249,23 @@ def compute_losses(solver):
 
 
 def train(solver):
-    """
-    Training loop for noslip flow PINN with various weighting schemes
-    """
+
     for epoch in range(solver.epochs + 1):
+        # torch.cuda.reset_peak_memory_stats() 
+
         time_start = time.time()
         solver.optimizer.zero_grad()
 
-        # Compute losses for all boundary conditions and physics
         bclosses = compute_losses(solver)
-
-        # Create detached copy for printing (preserves computation graph)
         bclosses_print = {
             key: value.detach().clone() for key, value in bclosses.items()
         }
 
-        # Apply different weighting schemes
         if solver.config.get("weighting") == "RBA":
             solver.weights = update_weight_RBA(
                 bclosses, solver.weights, solver.ETA, solver.GAMMA
             )
 
-            # Check for negative weights (should not happen in RBA)
             for key in solver.weights.keys():
                 if solver.weights[key].min() < 0:
                     print(
@@ -280,7 +273,6 @@ def train(solver):
                     )
                     sys.exit(1)
 
-            # Compute RBA weighted loss
             weighted_losses = []
             for key, residuals in bclosses.items():
                 weighted_loss = torch.mean(
@@ -431,5 +423,8 @@ def train(solver):
                         f"{solver.config.get('weighting')} weight {key}: {weight_val:.2e}"
                     )
 
+            time_end = time.time()
+            time_taken = time_end - time_start
+            # peak_mem = torch.cuda.max_memory_allocated() / (1024**2)  # MB
             print_losses(solver, epoch, time_taken)
             solver.save_state(epoch)
