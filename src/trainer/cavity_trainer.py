@@ -58,10 +58,7 @@ train_dataloader = obj.__getitem__()
 solver = PINNSolver(logger, config, data=train_dataloader).to(DEVICE)
 
 
-# Update optimizer initialization to handle SOAP
 if config["weighting"] == "ConFIG":
-    
-    """Setup ConFIG optimizer with proper loss functions."""
     from src.optimizers.config import ConFIGOptimizer
     from src.trainer.cavity_train_config import create_loss_functions
     # Create loss functions for ConFIG
@@ -118,23 +115,20 @@ else:
 solver.save_state(config["epochs"])
 
 
-solver.logger.print("Training completed successfuly!")
+solver.logger.print("Training completed successfully!")
 solver.logger.print("The settings used:")
 for key, value in config.items():
     solver.logger.print(f"{key} : {value}")
-###
-
 skip = 1
 tstep = 101
 xstep = 100
 ystep = 100
 
-TEST_DATA_PKL = data_file  # Assuming this is the correct path
-data = h5py.File(TEST_DATA_PKL, "r")  # load dataset from matlab
+data = h5py.File(data_file, "r")
 
 domain = pd.DataFrame(data["cavity_internal"]).T.to_numpy()
 
-#  t = tf.reshape(tstep,N_data)[:,0].T
+
 time_ = (
     domain[:, 0:1].reshape(tstep, xstep, ystep)[:, ::skip, ::skip].reshape(-1, 1)
 )  # (101, 10, 10)
@@ -180,19 +174,19 @@ ystep = new_shape[2]
 txy = [xfa, yfa, time_]
 steps = [tstep, xstep, ystep]
 
-#  t = tf.reshape(tstep,N_data)[:,0].T
+
 tf = time_.reshape(tstep, xstep, ystep)
 xf = xfa.reshape(tstep, xstep, ystep)
 yf = yfa.reshape(tstep, xstep, ystep)
 
 
-exact_u = ufa.reshape(tstep, xstep, ystep)  # .reshape(100,100)[0,:]
-exact_v = vfa.reshape(tstep, xstep, ystep)  # .reshape(100,100)[0,:]
-exact_p = pfa.reshape(tstep, xstep, ystep)  # [1,:].reshape(100,100)[0,:]
+exact_u = ufa.reshape(tstep, xstep, ystep)
+exact_v = vfa.reshape(tstep, xstep, ystep)
+exact_p = pfa.reshape(tstep, xstep, ystep)
 
-u_pred_tanh = u_pred.reshape(tstep, xstep, ystep)  # .reshape(100,100)[0,:]
-v_pred_tanh = v_pred.reshape(tstep, xstep, ystep)  # .reshape(100,100)[0,:]
-p_pred_tanh = p_pred.reshape(tstep, xstep, ystep)  # [1,:].reshape(100,100)[0,:]
+u_pred_tanh = u_pred.reshape(tstep, xstep, ystep)
+v_pred_tanh = v_pred.reshape(tstep, xstep, ystep)
+p_pred_tanh = p_pred.reshape(tstep, xstep, ystep)
 
 
 tanh_error_u = np.abs(u_pred_tanh - exact_u)
@@ -222,15 +216,15 @@ plotter = ContourPlotter(fontsize=8, labelsize=7, axes_pad=0.65)
 
 
 visualization_data = [
-    exact_u,  # exact_u
-    u_pred_tanh,  # error_v_classic
-    tanh_error_u,  # exact_p
-    exact_v,  # exact_v
-    v_pred_tanh,  # v_pred_angle_cascade
-    tanh_error_v,  # p_pred_classic
-    exact_p,  # v_pred_classic
-    p_pred_tanh,  # error_v_angle_cascade
-    tanh_error_p,  # error_p_classic
+    exact_u,
+    u_pred_tanh,
+    tanh_error_u,
+    exact_v,
+    v_pred_tanh,
+    tanh_error_v,
+    exact_p,
+    p_pred_tanh,
+    tanh_error_p,
 ]
 titles = [
     f"Exact\n{'$u(x)$'}",

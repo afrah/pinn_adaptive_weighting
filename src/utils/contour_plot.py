@@ -189,7 +189,6 @@ class ContourPlotter:
         img_width: int,
         img_height: int,
     ) -> None:
-        print("img_width", img_width, "img_height", img_height)
         fig.set_size_inches(w=img_width, h=img_height)
         plt.subplots_adjust(
             left=0.05,
@@ -199,7 +198,6 @@ class ContourPlotter:
             wspace=0.0,
             hspace=0.05,
         )
-        # plt.tight_layout(pad=0.0)
         plt.savefig(
             path, dpi=300, bbox_inches="tight", facecolor="white", edgecolor="none"
         )

@@ -25,21 +25,11 @@ def plot_spectral(
         polyorder = entry["polyorder"] if "polyorder" in entry else 1
         show_avg = entry["show_avg"] if "show_avg" in entry else False
         show_lower = entry["show_lower"] if "show_lower" in entry else False
-        # Apply smoothing and plot the smoothed data
         smooth_alpha = 0.1
-        polyorder = 1
 
         if smoothed_data:
             data = smooth_loss(data, smooth_alpha, window, polyorder)
-        # sns.scatterplot(
-        #     x=np.arange(len(data)),
-        #     y=data,
-        #     ax=ax,
-        #     label=f"{name}",
-        #     color=color,
-        #     alpha=0.5,
-        #     s=20,  # Decrease the size of the dots
-        # )
+
         sns.lineplot(
             x=np.arange(len(data)),
             y=data,

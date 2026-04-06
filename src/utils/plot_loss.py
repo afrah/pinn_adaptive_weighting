@@ -261,9 +261,6 @@ def plot_loss_history_dict(all_loss_history, save_path=None, y_max=None, legend=
 
         ax.set_yscale("log")
 
-        # x_ticks = np.arange(0, len(data), int(len(data) / 4))
-        # ax.set_xticks(x_ticks)
-        # ax.set_xticklabels(x_ticks)
         ax.set_xlabel("Epochs →", fontsize=MEDIUM_SIZE, color="grey", labelpad=10)
         ax.set_ylabel("Loss (log) →", fontsize=MEDIUM_SIZE, color="grey", labelpad=10)
         ax.tick_params(axis="both", labelsize=SMALL_SIZE, colors="grey", pad=8)
@@ -279,10 +276,6 @@ def plot_loss_history_dict(all_loss_history, save_path=None, y_max=None, legend=
 
         ax.set_facecolor("white")
         ax.grid(True, color="lightgrey", linewidth=1.2)
-
-        # if y_max is not None:
-        #     ax.set_ylim(top=y_max)
-        # ax.set_xlim(left=-20)
 
         ax.legend().set_visible(False)
 

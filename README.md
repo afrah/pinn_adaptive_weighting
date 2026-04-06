@@ -1,66 +1,116 @@
-# About
+# Multi-Objective Loss Balancing in Physics-Informed Neural Networks
 
-This project is about ...
+Code for the paper: **"Multi-Objective Loss Balancing in Physics-Informed Neural Networks for Fluid Flow Applications"**
 
-Project structure
+Afrah Farea, Saiful Khan, Mustafa Serdar Celebi
 
-```bash
-├── checkpoint     /* Logs and checkpoints, not commited to git */ 
-├── data           /* PDE data */
-├── model          /* Final trained models - copied from checkpoints */ 
-├── result         /* Final training logs/figures */     
-└── src
-   ├── data        /* PyTorch data loaders */     
-   ├── nn          /* PINN code, e.g., fsi, Wave, etc.*/     
-   ├── notebooks   /* Test models, generate plots, various other notebooks */
-   ├── trainer     /* PyTorch trainer code, that runs the nn code */
-   └── utils       /* Additional utility code */
+[[arXiv]](https://arxiv.org/abs/2509.14437)
+
+## Overview
+
+This repository implements adaptive loss weighting strategies for Physics-Informed Neural Networks (PINNs) applied to 2D Navier-Stokes fluid flow problems. Training PINNs involves minimizing multiple competing objectives simultaneously (physics residuals, boundary conditions, initial conditions, sensor data). We compare several adaptive weighting methods that dynamically balance these loss terms during training.
+
+### Adaptive Weighting Methods
+
+| Method | Description |
+|--------|-------------|
+| **RBA** | Residual-Based Attention |
+| **SA** | Self-Adaptive weights |
+| **LRA** | Learning Rate Annealing |
+| **GradNorm** | Gradient Normalization |
+| **ConFIG** | Conflict-Free Gradient optimization |
+| **SOAP** | Second-Order Adaptive Preconditioning |
+| **Fixed** | Static weight baseline |
+
+### Fluid Flow Problems
+
+- **Lid-driven cavity flow** (standard benchmark)
+- **Poiseuille flow** (channel flow)
+- **Backward-facing step** (slip and no-slip wall boundaries)
+
+## Project Structure
+
+```
+├── src/
+│   ├── data/              # PyTorch dataset loaders
+│   ├── nn/                # Neural network architectures (KAN with B-splines, Tanh MLP)
+│   │   ├── bspline.py     # Kolmogorov-Arnold Network with B-spline basis
+│   │   ├── tanh.py        # Tanh-activated MLP
+│   │   └── pde.py         # 2D Navier-Stokes residual operator
+│   ├── notebooks/         # Training and evaluation notebooks
+│   ├── optimizers/        # ConFIG and SOAP optimizer implementations
+│   ├── trainer/           # Training loops and experiment scripts
+│   │   ├── base_trainer.py       # PINNSolver base class
+│   │   ├── cavity_trainer.py     # Cavity flow experiment
+│   │   ├── poiseuille_trainer.py # Poiseuille flow experiment
+│   │   ├── bfs_noslip_trainer.py # BFS no-slip experiment
+│   │   └── bfs_slip_trainer.py   # BFS slip experiment
+│   └── utils/             # Adaptive weighting, plotting, logging utilities
+├── datasets/              # Training data in MATLAB format (not included)
+├── checkpoints/           # Training logs and model checkpoints (not included)
+└── requirements.txt
 ```
 
-## Setup environment
-
-The code is tested in Ubuntu 20.04 LTS, using Nvidia A100 GPU.
+## Setup
 
 ```bash
-conda env create -f environment.yml
-conda activate pinn_fsi_ibm
+# Create environment
+conda create -n pinn python=3.10
+conda activate pinn
 
-# Check if PyTorch and CUDA available
-python -m src.utils.check_torch
-    Version 2.4.0
-    CUDA: True
-    CUDA Version: 12.4
-    NCCL Version: (2, 20, 5)
+# Install PyTorch (adjust for your CUDA version)
+# See https://pytorch.org/get-started/locally/
+pip install torch --index-url https://download.pytorch.org/whl/cu124
+
+# Install dependencies
+pip install -r requirements.txt
 ```
 
 ## Data
 
+Place `.mat` dataset files in the `datasets/` directory:
+- `cavity.mat` — Lid-driven cavity flow
+- `PP17082023_v2.mat` — Poiseuille flow
+- `noslipwall_02_Z0slice_2D.mat` — BFS no-slip wall
+- `slipwall_02_Z0slice_2D.mat` — BFS slip wall
+
 ## Training
 
-To train models run the following commands.
+Run trainer scripts directly or use the provided notebooks.
 
 ```bash
-# fsi
-python -m src.trainer_M1.main --save_every 1000 --print_every 100 --batch_size 256 --dataset_path "./data/Fluid_trainingData.mat" --activation "tanh" --network "[2, 10, 10, 1]"
+# Cavity flow
+python -m src.trainer.cavity_trainer
 
+# Poiseuille flow
+python -m src.trainer.poiseuille_trainer
+
+# Backward-facing step (no-slip / slip)
+python -m src.trainer.bfs_noslip_trainer
+python -m src.trainer.bfs_slip_trainer
 ```
 
-## Notebooks for Plots
+Training configuration (weighting method, epochs, learning rate, network architecture) can be modified in each trainer file's `config` dictionary.
 
-We provided all pre-trained models and training loss log history. The notebooks can be run independently of training models.
+## Notebooks
 
-Test models
+**Training notebooks** (in `src/notebooks/`):
+- `train_cavity.ipynb` — Cavity flow training
+- `train_poiseuille.ipynb` — Poiseuille flow training
+- `train_bfs_noslip.ipynb` / `train_bfs_slip.ipynb` — BFS training
 
-- fsi: `fsi_test_model.ipynb`
-- XXX
+**Evaluation notebooks**:
+- `test_cavity.ipynb` — Evaluate and visualize cavity results
+- `test_poiseuille.ipynb` — Evaluate and visualize Poiseuille results
+- `test_bfs_noslip.ipynb` / `test_bfs_slip.ipynb` — Evaluate BFS results
 
-Plot loss history and test results
+## Citation
 
-- fsi training loss history: `fsi_plot_training_loss_history.ipynb`
-- fsi contour plot of test and error: `fsi_plot_contour.ipynb`
-- XXX
-
-Plot spectral analysis
-
-- XXX
-# pinn_ibm4fsi
+```bibtex
+@article{farea2025multiobjective,
+  title={Multi-Objective Loss Balancing in Physics-Informed Neural Networks for Fluid Flow Applications},
+  author={Farea, Afrah and Khan, Saiful and Celebi, Mustafa Serdar},
+  journal={arXiv preprint arXiv:2509.14437},
+  year={2025}
+}
+```

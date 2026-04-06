@@ -87,19 +87,15 @@ solver.logger.print("The settings used:")
 for key, value in config.items():
     solver.logger.print(f"{key} : {value}")
 
-####### Prediction
-
 skip = 10
 tstep = 101
 xstep = 58
 ystep = 1999
 
-TEST_DATA_PKL = data_file  # Assuming this is the correct path
-data = h5py.File(TEST_DATA_PKL, "r")  # load dataset from matlab
+data = h5py.File(data_file, "r")
 
 domain = pd.DataFrame(data["domain"]).T.to_numpy()
 
-#  t = tf.reshape(tstep,N_data)[:,0].T
 time_ = (
     domain[:, 0:1].reshape(tstep, xstep, ystep)[:, ::skip, ::skip].reshape(-1, 1)
 )  # (101, 10, 10)
@@ -111,9 +107,9 @@ pfa = domain[:, 5:6].reshape(tstep, xstep, ystep)[:, ::skip, ::skip].reshape(-1,
 
 new_shape = domain[:, 0:1].reshape(tstep, xstep, ystep)[:, ::skip, ::skip].shape
 
-exact_u = ufa  # .reshape(100,100)[0,:]
-exact_v = vfa  # .reshape(100,100)[0,:]
-exact_p = pfa  # [1,:].reshape(100,100)[0,:]
+exact_u = ufa
+exact_v = vfa
+exact_p = pfa
 
 
 test_torch_data = torch.tensor(
@@ -163,15 +159,15 @@ X = np.concatenate([x, y], axis=-1)
 plotter = ContourPlotter(fontsize=8, labelsize=7, axes_pad=0.65)
 
 visualization_data = [
-    exact_u.reshape(new_shape[0], new_shape[1], new_shape[2]),  # exact_u
-    u_pred.reshape(new_shape[0], new_shape[1], new_shape[2]),  # error_v_classic
-    u_pred_error.reshape(new_shape[0], new_shape[1], new_shape[2]),  # exact_p
-    exact_v.reshape(new_shape[0], new_shape[1], new_shape[2]),  # exact_v
-    v_pred.reshape(new_shape[0], new_shape[1], new_shape[2]),  # v_pred_angle_cascade
-    v_pred_error.reshape(new_shape[0], new_shape[1], new_shape[2]),  # p_pred_classic
-    exact_p.reshape(new_shape[0], new_shape[1], new_shape[2]),  # v_pred_classic
-    p_pred.reshape(new_shape[0], new_shape[1], new_shape[2]),  # error_v_angle_cascade
-    p_pred_error.reshape(new_shape[0], new_shape[1], new_shape[2]),  # error_p_classic
+    exact_u.reshape(new_shape[0], new_shape[1], new_shape[2]),
+    u_pred.reshape(new_shape[0], new_shape[1], new_shape[2]),
+    u_pred_error.reshape(new_shape[0], new_shape[1], new_shape[2]),
+    exact_v.reshape(new_shape[0], new_shape[1], new_shape[2]),
+    v_pred.reshape(new_shape[0], new_shape[1], new_shape[2]),
+    v_pred_error.reshape(new_shape[0], new_shape[1], new_shape[2]),
+    exact_p.reshape(new_shape[0], new_shape[1], new_shape[2]),
+    p_pred.reshape(new_shape[0], new_shape[1], new_shape[2]),
+    p_pred_error.reshape(new_shape[0], new_shape[1], new_shape[2]),
 ]
 titles = [
     f"Exact\n{'$u(x)$'}",
