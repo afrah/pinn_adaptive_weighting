@@ -106,9 +106,10 @@ Training configuration (weighting method, epochs, learning rate, network archite
 - `test_bfs_noslip.ipynb` / `test_bfs_slip.ipynb` — Evaluate BFS results
 
 ## Citation
+If you find this work useful, please conisder citing:
 
 ```bibtex
-@INPROCEEDINGS{11433354,
+@INPROCEEDINGS{farea2025multi,
   author={Farea, Afrah and Khan, Saiful and Celebi, Mustafa Serdar},
   booktitle={2025 IEEE 32nd International Conference on High Performance Computing, Data, and Analytics (HiPC)}, 
   title={Multi-Objective Loss Balancing in Physics-Informed Neural Networks for Fluid Flow Applications}, 
