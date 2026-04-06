@@ -8,7 +8,7 @@ import torch
 
 from src.data.poiseuille_dataset import PoiseuilleDatasetFromFile
 from src.trainer.base_trainer import PINNSolver
-from src.trainer import poiseulli_train
+from src.trainer import poiseuille_train
 from src.utils.contour_plot import ContourPlotter
 from src.utils.error_metrics import lp_error
 from src.utils.logger import Logging
@@ -63,14 +63,6 @@ solver.optimizer = torch.optim.Adam(
     filter(lambda p: p.requires_grad, solver.parameters()),
     lr=solver.config["lr"],
 )
-# if model.config.get("weighting") in [
-#     "Grad_norm",
-#     "SAGrad_norm",
-# ]:
-#     model.scheduler = torch.optim.lr_scheduler.StepLR(
-#         model.optimizer, step_size=10000, gamma=0.9
-#     )
-# else:
 solver.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
     solver.optimizer, mode="min", factor=1.0e-6, patience=10000, verbose=True
 )
@@ -86,7 +78,7 @@ total_params = sum(p.numel() for p in solver.parameters())
 solver.logger.print(f"Total number of parameters: {total_params}")
 
 # Train the model
-poiseulli_train.train(solver)
+poiseuille_train.train(solver)
 
 solver.save_state(config["epochs"])
 

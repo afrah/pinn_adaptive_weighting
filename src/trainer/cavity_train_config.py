@@ -4,7 +4,7 @@ import time
 import sys
 from src.nn.pde import navier_stokes_2D_operator
 from src.utils.printing import print_losses
-from src.utils.max_eigenvlaue_of_hessian import power_iteration
+from src.utils.max_eigenvalue_of_hessian import power_iteration
 
 
 from src.trainer.base_trainer import PINNSolver

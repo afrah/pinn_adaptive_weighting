@@ -18,8 +18,6 @@ def navier_stokes_2D_operator(model, t, x, y, min_x=0, max_x=1):
     u = uvp[:, 0:1]
     v = uvp[:, 1:2]
     p = uvp[:, 2:3]
-    # print(f"u shape: {u.shape}")
-    # print(f"u is gradable: {u.requires_grad}")
     u_t = torch.autograd.grad(u, t, torch.ones_like(u), create_graph=True)[0]
     u_x = torch.autograd.grad(u, x, torch.ones_like(u), create_graph=True)[0]
     u_y = torch.autograd.grad(u, y, torch.ones_like(u), create_graph=True)[0]

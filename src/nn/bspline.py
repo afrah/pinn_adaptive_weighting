@@ -76,7 +76,6 @@ class KANLinear(torch.nn.Module):
                 )
             )
             if self.enable_standalone_scale_spline:
-                # torch.nn.init.constant_(self.spline_scaler, self.scale_spline)
                 torch.nn.init.kaiming_normal_(
                     self.spline_scaler, a=math.sqrt(5) * self.scale_spline
                 )
@@ -157,8 +156,6 @@ class KANLinear(torch.nn.Module):
         )
 
     def forward(self, x: torch.Tensor):
-        # print("x.shape: ", x.shape)
-        # print("self.in_features: ", self.in_features)
         assert x.size(-1) == self.in_features
         original_shape = x.shape
         x = x.view(-1, self.in_features)
@@ -291,7 +288,6 @@ class BsplineModel(torch.nn.Module):
                 layer.update_grid(x)
             x = layer(x)
 
-        # x[:, 1:2] = x[:, 1:2] * self.v_scale
         return x
 
     def regularization_loss(self, regularize_activation=1.0, regularize_entropy=1.0):

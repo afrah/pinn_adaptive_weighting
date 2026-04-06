@@ -5,15 +5,14 @@ import numpy as np
 
 
 class Logging:
-    """_summary_: My custom logger"""
+    """Custom logger that writes training output to both console and log files."""
 
     def __init__(self, log_path, experiment_name=None, source_file=None):
-        """_summary_
-
+        """
         Args:
-            log_path (_type_): The parent (checkpoint) directory
-            log_file (_type_): The name of the log file
-            experiment_name (_type_, optional): Experiment or mode name
+            log_path: The parent (checkpoint) directory
+            experiment_name: Optional experiment or mode name
+            source_file: Optional source file path
         """
         self.log_path = log_path
         self.experiment_name = experiment_name
@@ -29,11 +28,6 @@ class Logging:
         try:
             self.output_dir = os.path.join(self.log_path, timestamp)
             os.makedirs(self.output_dir, exist_ok=True)
-            ## to copy training file in the log directory
-            # destination_path = os.path.join(self.output_dir, "training.py")
-            # if source_path is not None:
-            # shutil.copy(source_path, destination_path)
-
         except OSError as error:
             print(f"Error: {error.strerror}")
 
@@ -43,28 +37,14 @@ class Logging:
 
         logging.basicConfig(filemode="w")
 
-        # sh = logging.StreamHandler()
-        # sh.setLevel(logging.DEBUG)
-        # sh.setFormatter(logging.Formatter("%(message)s"))
-        # self.logger.addHandler(sh)
-
         fh = logging.FileHandler(f"{self.output_dir}/output.log")
-
         self.logger.addHandler(fh)
 
     def get_output_dir(self):
-        """_summary_: The output directory where the log (e.g., output.log) is created
-
-        Returns:
-            _type_: Returns the out put directory where the log file is created
-        """
+        """Returns the output directory where the log file is created."""
         return self.output_dir
 
     def print(self, *args):
-        """_summary_:"""
-
-        # TODO: Check this code later
-
         for arg in args:
             if len(args) == 1:
                 self.logger.info(arg)

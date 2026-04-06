@@ -147,10 +147,6 @@ def plot_loss_history(
 
     ax.set_yscale("log")
 
-    # x_ticks = np.arange(0, len(data), int(len(data) / 4))
-    # ax.set_xticks(x_ticks)
-    # ax.set_xticklabels(x_ticks)
-
     ax.set_xlabel(
         f"Epochs →\n{method_name}",
         fontsize=MEDIUM_SIZE,
@@ -176,25 +172,6 @@ def plot_loss_history(
         ax.set_ylim(top=y_max)
 
     ax.legend().set_visible(False)
-    # existing_legend = ax.get_legend()
-    # if existing_legend is not None:
-    #     existing_legend.remove()
-
-    # if legend:
-    #     legend = ax.legend(
-    #         loc="upper right",
-    #         fontsize=LEGEND_SIZE,
-    #         frameon=True,
-    #         ncol=1,  # Changed to 3 columns
-    #         borderaxespad=0.5,
-    #         bbox_to_anchor=(1, 1),
-    #         handlelength=1.5,
-    #         handletextpad=0.5,
-    #     )
-    #     legend.get_frame().set_facecolor("white")
-    #     legend.get_frame().set_alpha(0.9)
-    #     legend.get_frame().set_edgecolor("black")
-    #     legend.get_frame().set_linewidth(1.5)
     return ax
 
 

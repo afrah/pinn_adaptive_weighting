@@ -106,10 +106,7 @@ def mask_derivative(lambda_vals, mask_type="polynomial", mask_power=2):
         sig = torch.sigmoid(lambda_vals)
         # d/dλ [(1 + λ) * sigmoid(λ)]
         return sig + (1 + lambda_vals) * sig * (1 - sig)
-  
-    elif mask_type == "polynomial":
-        # m(λ) = c * λ^q where c, q > 0
-        return torch.clamp(lambda_vals, min=1e-8) ** mask_power
+
     else:
         raise ValueError(f"Unknown mask type: {mask_type}")
 
@@ -121,7 +118,7 @@ def update_sa_weights(
     for key, weight in sa_weights.items():
         if weight.min() < 0:
             print(
-                f"negative value detetected.\nResiduals for {key}: min={weight.min()}, max={weight.max()}"
+                f"negative value detected.\nResiduals for {key}: min={weight.min()}, max={weight.max()}"
             )
             sys.exit(1)
 
@@ -133,7 +130,7 @@ def update_sa_weights(
                 mprime = mask_derivative(weight, mask_type, mask_power)
                 if mprime.min() < 0:
                     print(
-                        f"negative value detetected.\nResiduals for {key}: min={mprime.min()}, max={mprime.max()}"
+                        f"negative value detected.\nResiduals for {key}: min={mprime.min()}, max={mprime.max()}"
                     )
                     sys.exit(1)
                 # Gradient ascent update (maximizing loss w.r.t. weights)

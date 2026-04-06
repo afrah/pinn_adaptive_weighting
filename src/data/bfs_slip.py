@@ -3,7 +3,7 @@ import torch
 import h5py
 import pandas as pd
 
-# Distribution and sampling percentages for Poiseuille flow
+# Distribution and sampling percentages for BFS slip wall
 dist = "Sobol"
 domainP = 0.001  # Domain physics points
 inletP = 0.7  # Inlet boundary points
@@ -27,10 +27,10 @@ def generate_sobol_sequence(low, high, n):
 class BFSSlipDatasetFromFile(object):
     def __init__(self, data_file, device):
         """
-        Initialize Poiseuille flow dataset from file
+        Initialize BFS slip wall dataset from file.
 
         Args:
-            data_file (str): Path to the data file (e.g., './datasets/poiseuille.mat')
+            data_file (str): Path to the data file
             device (torch.device): Device to load tensors on (CPU/GPU)
         """
         [domain, sensors, inlet, outlet, wall, initial] = process_file(

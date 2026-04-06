@@ -5,7 +5,6 @@ import sys
 from src.nn.pde import navier_stokes_2D_operator
 from src.utils.printing import print_losses
 
-# Import your existing adaptive weighting functions
 from src.utils.adaptive_weighting import update_weight_RBA
 from src.utils.adaptive_weighting import mask_function
 from src.utils.adaptive_weighting import update_sa_weights
@@ -19,9 +18,7 @@ def get_random_minibatch(dataset_length, batch_size):
 
 
 def compute_losses(solver):
-    """Modified compute_losses function that works with all weighting methods including ConFIG."""
-    
-    # Your existing sampling logic
+    """Compute all loss terms for the cavity flow problem."""
     batch_indices = get_random_minibatch(
         solver.data[0]["txy_domain"].shape[0], solver.batch_size
     )
@@ -122,14 +119,6 @@ def compute_losses(solver):
             + solver.loss_fn(pred_sensors[:, 2], uvp_sensors[:, 2])
         )
         
-    # print(f"inside compute_losses lphy: {lphy.shape}")
-    # print(f"inside compute_losses lleft: {lleft.shape}")
-    # print(f"inside compute_losses lright: {lright.shape}")
-    # print(f"inside compute_losses lbottom: {lbottom.shape}")
-    # print(f"inside compute_losses lup: {lup.shape}")
-    # print(f"inside compute_losses linitial: {linitial.shape}")
-    # print(f"inside compute_losses lsensors: {lsensors.shape}")
-
     return {
         "phy": lphy,
         "left": lleft,
@@ -144,8 +133,6 @@ def compute_losses(solver):
 def train(solver: PINNSolver):
 
     for epoch in range(solver.epochs + 1):
-        # torch.cuda.reset_peak_memory_stats() 
-
         time_start = time.time()
         solver.optimizer.zero_grad()
 
@@ -225,28 +212,8 @@ def train(solver: PINNSolver):
             )
 
         elif solver.config.get("weighting") == "ConFIG":
-            # # ConFIG method - compute individual gradients and apply conflict-free updates
-            # # First, compute gradients for each loss term
-            # individual_gradients = solver.compute_individual_gradients(bclosses)
-            
-            # # Compute ConFIG gradient
-            # config_gradient = solver.compute_config_gradient(individual_gradients, solver.config_epsilon)
-            
-            # if config_gradient is not None:
-            #     # Apply ConFIG gradients to model parameters
-            #     solver.apply_config_gradients(config_gradient)
-            # else:
-            #     # Fallback to standard combined loss if ConFIG fails
-            #     solver.logger.print("ConFIG gradient computation failed, using standard loss combination")
-            #     loss = sum(bclosses.values())
-            #     loss.backward()
-            
-            # For ConFIG, we don't need to call loss.backward() since gradients are computed individually
-            # The total loss is computed for logging purposes only
             loss = sum(bclosses.values())
 
-       
-        # Handle different weighting methods
         elif solver.config.get("weighting") == "SOAP":
             # SOAP method - compute combined loss and let SOAP handle the optimization
             loss = sum(bclosses.values())
@@ -274,7 +241,6 @@ def train(solver: PINNSolver):
         else:
             solver.update_epoch_loss(bclosses_print)
 
-        # print(f"using loss: {loss}")
         loss.backward()
         
         solver.optimizer.step()
@@ -331,6 +297,5 @@ def train(solver: PINNSolver):
 
             time_end = time.time()
             time_taken = time_end - time_start
-            # peak_mem = torch.cuda.max_memory_allocated() / (1024**2)  # MB
             print_losses(solver, epoch, time_taken)
             solver.save_state(epoch)
