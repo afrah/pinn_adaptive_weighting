@@ -5,6 +5,7 @@ Code for the paper: **"Multi-Objective Loss Balancing in Physics-Informed Neural
 Afrah Farea, Saiful Khan, Mustafa Serdar Celebi
 
 [[arXiv]](https://arxiv.org/abs/2509.14437)
+[[IEEE]](https://ieeexplore.ieee.org/document/11433354)
 
 ## Overview
 
@@ -107,10 +108,12 @@ Training configuration (weighting method, epochs, learning rate, network archite
 ## Citation
 
 ```bibtex
-@article{farea2025multiobjective,
-  title={Multi-Objective Loss Balancing in Physics-Informed Neural Networks for Fluid Flow Applications},
+@INPROCEEDINGS{11433354,
   author={Farea, Afrah and Khan, Saiful and Celebi, Mustafa Serdar},
-  journal={arXiv preprint arXiv:2509.14437},
-  year={2025}
-}
+  booktitle={2025 IEEE 32nd International Conference on High Performance Computing, Data, and Analytics (HiPC)}, 
+  title={Multi-Objective Loss Balancing in Physics-Informed Neural Networks for Fluid Flow Applications}, 
+  year={2025},
+  pages={108-118}
+  }
+
 ```
